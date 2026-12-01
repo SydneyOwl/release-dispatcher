@@ -69,6 +69,9 @@ button:disabled { cursor: default; opacity: .58; }
 .brand { display: flex; align-items: center; gap: 11px; font-weight: 730; line-height: 1.2; white-space: nowrap; }
 .mark { background: var(--accent); color: var(--accent-ink); border-radius: 9px; width: 34px; height: 34px; display: grid; place-items: center; font-size: 23px; }
 .actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.topbar .actions { min-width: 0; justify-content: flex-end; }
+.locale-select { width: auto; min-height: 38px; background: var(--paper); font-size: 14px; }
+.account-button { min-width: 0; max-width: min(42vw, 30ch); overflow-wrap: anywhere; }
 .workspace { min-height: calc(100dvh - 64px); display: grid; grid-template-columns: 218px minmax(0, 1fr); }
 .sidebar { padding: 22px 13px; background: var(--rail); border-right: 1px solid var(--line); min-width: 0; }
 .sidebar-head { display: flex; align-items: center; justify-content: space-between; color: var(--muted); font-size: 12px; margin: 0 4px 7px 11px; }
@@ -147,7 +150,7 @@ dialog::backdrop { background: #0a1115aa; }
   .tabs button { font-size: 13px; padding-inline: 9px; }
 }
 @media (pointer: coarse) {
-  button { min-height: 44px; }
+  button, .locale-select { min-height: 44px; }
   .add { min-height: 44px; width: 44px; }
 }
 
@@ -189,6 +192,7 @@ h3 { margin: 0 0 5px; font-size: 14px; }
 .table-wrap { overflow-x: auto; container-type: inline-size; }
 .release-table { min-width: 690px; }
 .release-table td { height: 46px; }
+.release-table th, .release-table .tag-link { white-space: nowrap; }
 .tag-link { font-weight: 670; text-decoration: none; }
 .tag-link:hover { text-decoration: underline; }
 .section-heading, .release-detail-heading, .publish-check { display: flex; justify-content: space-between; align-items: center; gap: 8px 16px; flex-wrap: wrap; }
@@ -483,7 +487,7 @@ h3 { margin: 0 0 5px; font-size: 14px; }
 @media (max-width: 390px) {
   .brand { min-width: 0; font-size: 14px; white-space: normal; }
   .brand .mark { flex: 0 0 34px; }
-  .topbar .actions { flex: 0 0 auto; }
+  .topbar .actions { flex: 0 1 auto; }
   .topbar .quiet { padding-inline: 8px; }
 }
 

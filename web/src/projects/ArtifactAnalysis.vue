@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { APIError, request } from '../api'
+import { t } from '../i18n'
 import { fileSize } from '../format'
 import type { ReleaseDetail } from './types'
 
@@ -66,11 +67,11 @@ function delta(bytes: number) {
 function metadata(snapshot: Snapshot) {
   const { apk, elf } = snapshot
   const fields: Record<string, string> = {
-    格式: formats[snapshot.format],
+    格式: t(formats[snapshot.format]),
   }
   if (snapshot.format !== 'file') fields.条目数 = String(snapshot.entryCount)
   if (apk) {
-    fields['APK 清单'] = apk.manifestRead ? '已读取' : '未能读取'
+    fields['APK 清单'] = apk.manifestRead ? t('已读取') : t('未能读取')
     if (apk.manifestRead) {
       Object.assign(fields, {
         应用名: apk.label,
@@ -79,13 +80,13 @@ function metadata(snapshot: Snapshot) {
         versionCode: apk.versionCode,
         '最低 SDK': apk.minSdk,
         '目标 SDK': apk.targetSdk,
-        ABI: apk.abis?.join('、'),
+        ABI: apk.abis?.join(t('、')),
       })
     }
-    fields['APK 签名'] = signatures[apk.signature]
+    fields['APK 签名'] = t(signatures[apk.signature])
     fields['证书 SHA-256'] = apk.certificates?.join('\n') ?? ''
   }
-  if (elf) fields.架构 = elf.machine + ' · ' + elf.class + ' 位'
+  if (elf) fields.架构 = t('{machine} · {bits} 位', { machine: elf.machine, bits: elf.class })
   return fields
 }
 
@@ -168,31 +169,31 @@ async function analyze() {
 
 <template>
   <section class="panel artifact-analysis">
-    <h2 class="panel-title">产物分析</h2>
+    <h2 class="panel-title">{{ t('产物分析') }}</h2>
     <div class="panel-body stack analysis-content" :aria-busy="busy">
       <form class="analysis-controls" @submit.prevent="analyze">
-        <label for="analysis-baseline">对比基准 Tag</label>
+        <label for="analysis-baseline">{{ t('对比基准 Tag') }}</label>
         <select id="analysis-baseline" v-model="baseTag" :disabled="busy">
-          <option value="">上一个已发布版本</option>
+          <option value="">{{ t('上一个已发布版本') }}</option>
           <option v-for="tag in release.artifactBaselineTags" :key="tag" :value="tag">{{ tag }}</option>
         </select>
-        <button class="outline" :disabled="busy">{{ busy ? '分析中…' : '分析产物' }}</button>
+        <button class="outline" :disabled="busy">{{ busy ? t('分析中…') : t('分析产物') }}</button>
       </form>
-      <p v-if="busy" class="muted" role="status">正在读取产物结构和签名信息…</p>
-      <p v-if="error" class="error" role="alert">{{ error }}</p>
+      <p v-if="busy" class="muted" role="status">{{ t('正在读取产物结构和签名信息…') }}</p>
+      <p v-if="error" class="error" role="alert">{{ t(error) }}</p>
       <template v-if="result && !busy">
-        <p v-if="result.current.warning" class="muted">{{ result.current.tag }} · {{ result.current.warning }}</p>
-        <p v-if="result.baseline?.warning" class="muted">{{ result.baseline.tag }} · {{ result.baseline.warning }}</p>
+        <p v-if="result.current.warning" class="muted">{{ result.current.tag }} · {{ t(result.current.warning) }}</p>
+        <p v-if="result.baseline?.warning" class="muted">{{ result.baseline.tag }} · {{ t(result.baseline.warning) }}</p>
         <div class="table-wrap">
-          <table class="analysis-table" aria-label="产物信息">
+          <table class="analysis-table" :aria-label="t('产物信息')">
             <thead><tr>
-              <th scope="col">产物信息</th>
-              <th v-if="result.baseline" scope="col">{{ result.baseline.tag }} · 构建 {{ result.baseline.build }}</th>
-              <th scope="col">{{ result.current.tag }} · 构建 {{ result.current.build }}</th>
+              <th scope="col">{{ t('产物信息') }}</th>
+              <th v-if="result.baseline" scope="col">{{ t('{tag} · 构建 {build}', { tag: result.baseline.tag, build: result.baseline.build }) }}</th>
+              <th scope="col">{{ t('{tag} · 构建 {build}', { tag: result.current.tag, build: result.current.build }) }}</th>
             </tr></thead>
             <tbody>
               <tr>
-                <th scope="row">文件大小</th>
+                <th scope="row">{{ t('文件大小') }}</th>
                 <td v-if="result.baseline">{{ size(result.baseline.size) }}</td>
                 <td>
                   <strong>{{ size(result.current.size) }}</strong>
@@ -200,7 +201,7 @@ async function analyze() {
                 </td>
               </tr>
               <tr v-for="row in metadataRows" :key="row.label">
-                <th scope="row">{{ row.label }}</th>
+                <th scope="row">{{ t(row.label) }}</th>
                 <td v-if="result.baseline">{{ row.before || '—' }}</td>
                 <td>{{ row.after || '—' }}</td>
               </tr>
@@ -209,18 +210,18 @@ async function analyze() {
         </div>
 
         <details v-if="permissions" class="analysis-disclosure">
-          <summary>权限
-            <span v-if="permissions.diff" class="muted"> · {{ permissions.diff.before }} → {{ permissions.current.length }} 项 · +{{ permissions.diff.added }} / −{{ permissions.diff.removed }}</span>
-            <span v-else class="muted"> · {{ permissions.current.length }} 项</span>
+          <summary>{{ t('权限') }}
+            <span v-if="permissions.diff" class="muted"> · {{ permissions.diff.before }} → {{ t('{count} 项', { count: permissions.current.length }) }} · +{{ permissions.diff.added }} / −{{ permissions.diff.removed }}</span>
+            <span v-else class="muted"> · {{ t('{count} 项', { count: permissions.current.length }) }}</span>
           </summary>
           <div v-if="permissions.diff" class="stack analysis-content">
-            <p v-if="!permissions.diff.added && !permissions.diff.removed" class="muted">权限无变化。</p>
+            <p v-if="!permissions.diff.added && !permissions.diff.removed" class="muted">{{ t('权限无变化。') }}</p>
             <div v-if="permissions.diff.rows.length" class="table-wrap">
-              <table class="analysis-table permission-table" aria-label="权限差异">
-                <thead><tr><th scope="col">权限</th><th scope="col">变化</th></tr></thead>
+              <table class="analysis-table permission-table" :aria-label="t('权限差异')">
+                <thead><tr><th scope="col">{{ t('权限') }}</th><th scope="col">{{ t('变化') }}</th></tr></thead>
                 <tbody><tr v-for="row in permissions.diff.rows" :key="row.name">
                   <th scope="row"><code>{{ row.name }}</code></th>
-                  <td :class="{ 'good-text': row.change === 'added', 'text-danger': row.change === 'removed' }">{{ permissionChanges[row.change] }}</td>
+                  <td :class="{ 'good-text': row.change === 'added', 'text-danger': row.change === 'removed' }">{{ t(permissionChanges[row.change]) }}</td>
                 </tr></tbody>
               </table>
             </div>
@@ -228,40 +229,40 @@ async function analyze() {
           <ul v-else-if="permissions.current.length" class="permission-list">
             <li v-for="name in permissions.current" :key="name"><code>{{ name }}</code></li>
           </ul>
-          <p v-else class="muted">未声明权限。</p>
+          <p v-else class="muted">{{ t('未声明权限。') }}</p>
         </details>
 
         <details v-if="groups.length" class="analysis-disclosure">
-          <summary>APK 体积构成（压缩后）</summary>
+          <summary>{{ t('APK 体积构成（压缩后）') }}</summary>
           <div class="table-wrap">
-            <table class="analysis-table" aria-label="APK 体积构成">
-              <thead><tr><th scope="col">分类</th><th v-if="result.baseline" scope="col">基准</th><th scope="col">当前</th><th v-if="result.baseline" scope="col">变化</th></tr></thead>
+            <table class="analysis-table" :aria-label="t('APK 体积构成')">
+              <thead><tr><th scope="col">{{ t('分类') }}</th><th v-if="result.baseline" scope="col">{{ t('基准') }}</th><th scope="col">{{ t('当前') }}</th><th v-if="result.baseline" scope="col">{{ t('变化') }}</th></tr></thead>
               <tbody><tr v-for="row in groups" :key="row.label">
-                <th scope="row">{{ row.label }}</th><td v-if="result.baseline">{{ size(row.before) }}</td><td>{{ size(row.after) }}</td><td v-if="result.baseline">{{ row.before == null ? '—' : delta(row.after - row.before) }}</td>
+                <th scope="row">{{ t(row.label) }}</th><td v-if="result.baseline">{{ size(row.before) }}</td><td>{{ size(row.after) }}</td><td v-if="result.baseline">{{ row.before == null ? '—' : delta(row.after - row.before) }}</td>
               </tr></tbody>
             </table>
           </div>
         </details>
 
         <details v-if="result.entries.length || result.compared" class="analysis-disclosure">
-          <summary>{{ result.compared ? '变化最大的条目' : '体积最大的条目' }}
-            <span class="muted"> · {{ result.entries.length ? result.entries.length + ' / ' + result.total : '无变化' }}</span>
+          <summary>{{ result.compared ? t('变化最大的条目') : t('体积最大的条目') }}
+            <span class="muted"> · {{ result.entries.length ? result.entries.length + ' / ' + result.total : t('无变化') }}</span>
           </summary>
           <div v-if="result.entries.length" class="stack analysis-content">
-            <p v-if="result.current.format === 'elf'" class="muted">按 ELF 段在文件中的体积比较。</p>
+            <p v-if="result.current.format === 'elf'" class="muted">{{ t('按 ELF 段在文件中的体积比较。') }}</p>
             <div class="table-wrap">
-              <table class="analysis-table" aria-label="条目体积">
-                <thead><tr><th scope="col">文件路径或段名</th><th v-if="result.compared" scope="col">基准</th><th scope="col">当前</th><th v-if="result.compared" scope="col">变化</th></tr></thead>
+              <table class="analysis-table" :aria-label="t('条目体积')">
+                <thead><tr><th scope="col">{{ t('文件路径或段名') }}</th><th v-if="result.compared" scope="col">{{ t('基准') }}</th><th scope="col">{{ t('当前') }}</th><th v-if="result.compared" scope="col">{{ t('变化') }}</th></tr></thead>
                 <tbody><tr v-for="(row, index) in result.entries" :key="index">
                   <th scope="row"><code>{{ row.name }}</code></th>
                   <td v-if="result.compared">{{ size(row.before) }}</td>
                   <td>{{ size(row.after) }}</td>
-                  <td v-if="result.compared">{{ row.before == null ? '新增' : row.after == null ? '移除' : row.before === row.after ? '同体积变化' : delta(row.after - row.before) }}</td>
+                  <td v-if="result.compared">{{ row.before == null ? t('新增') : row.after == null ? t('移除') : row.before === row.after ? t('同体积变化') : delta(row.after - row.before) }}</td>
                 </tr></tbody>
               </table>
             </div>
           </div>
-          <p v-else class="muted">{{ result.current.format === 'elf' ? 'ELF 段体积相同。' : 'ZIP 条目的体积和 CRC 相同。' }}</p>
+          <p v-else class="muted">{{ result.current.format === 'elf' ? t('ELF 段体积相同。') : t('ZIP 条目的体积和 CRC 相同。') }}</p>
         </details>
       </template>
     </div>

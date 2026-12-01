@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { APIError, request, upload } from './api'
 import { fileSize } from './format'
+import { locale, setLocale, t } from './i18n'
 import ReleasePanel from './projects/ReleasePanel.vue'
 import ActivityPanel from './projects/ActivityPanel.vue'
 import CredentialsPanel from './projects/CredentialsPanel.vue'
@@ -16,6 +17,7 @@ import { architectures, checkLabels, platforms, targetIDs, targetLabel, targets,
 type Mode = ProjectAction | 'project' | 'verification' | 'tag' | 'artifact' | 'publish' | 'withdraw' | 'notes' | 'deleteDraft' | 'credential' | 'credentialNote' | 'rotate' | 'completeRotation' | 'revoke' | 'sign' | 'revokeSigning' | 'public' | 'value' | 'security' | 'password'
 interface Account { username: string; totp: boolean }
 interface TotpSetup { secret: string; image: string }
+type Feedback = string | Error | (() => string)
 
 const tabActions: Record<Tab, string> = {
   releases: '新建草稿', client: '新建客户端', signing: '生成密钥对', upload: '创建 API Key', settings: '编辑设置',
@@ -33,15 +35,15 @@ const setupRequired = ref(false)
 const setupCode = ref('')
 const confirmPassword = ref('')
 const authBusy = ref(false)
-const authError = ref('')
+const authError = ref<Feedback>('')
 const username = ref('')
 const password = ref('')
 const code = ref('')
 const needsCode = ref(false)
 const otpInput = ref<HTMLInputElement>()
-const appError = ref('')
-const notice = ref('')
-const conflict = ref('')
+const appError = ref<Feedback>('')
+const notice = ref<Feedback>('')
+const conflict = ref<Feedback>('')
 const route = ref(readLocation())
 const projects = ref<ProjectOverview[]>([])
 const serverSettings = ref<GlobalSettings | null>(null)
@@ -62,7 +64,7 @@ const projectViews = reactive(new Map<string, { filters: ReleaseFilters; offset:
 const releases = ref<Release[]>([])
 const credentials = ref<Credential[]>([])
 const hidingCredential = ref('')
-const credentialError = ref('')
+const credentialError = ref<Feedback>('')
 const signing = ref<Signing | null>(null)
 const signingHistory = ref<SigningKey[]>([])
 const activities = ref<Activity[]>([])
@@ -85,7 +87,7 @@ const dialog = ref<HTMLDialogElement>()
 const mode = ref<Mode>('project')
 const projectConfirmationRequired = computed(() => mode.value === 'deleteProject' || mode.value === 'archiveProject')
 const modalBusy = ref(false)
-const modalError = ref('')
+const modalError = ref<Feedback>('')
 const formName = ref('')
 const credentialNote = ref('')
 const formSlug = ref('')
@@ -141,18 +143,23 @@ const credentialHint = computed(() => {
   if (!target) return ''
   if (tab.value === 'upload') {
     const name = `${updateVariablePrefix(target)}_UPDATE_UPLOAD_KEY`
-    return `保存为 GitHub Actions Secret ${name}。`
+    return t('保存为 GitHub Actions Secret {name}。', { name })
   }
-  if (target === 'android-arm64') return '到 Android 启动页的齿轮「凭据设置」保存此凭据。'
-  if (target === 'kindle-voyage') return '将此凭据填入 Kindle calendar.conf 的 update_client_key。'
-  return '使用此 Client Key 调用项目的更新和下载接口。'
+  if (target === 'android-arm64') return t('到 Android 启动页的齿轮「凭据设置」保存此凭据。')
+  if (target === 'kindle-voyage') return t('将此凭据填入 Kindle calendar.conf 的 update_client_key。')
+  return t('使用此 Client Key 调用项目的更新和下载接口。')
 })
 
-function errorText(error: unknown): string {
-  if (error instanceof APIError) return error.message
+function errorFeedback(error: unknown): Feedback {
   if (error instanceof Error && error.name === 'TimeoutError') return '请求超时，请重试。'
   if (error instanceof TypeError) return '无法连接升级服务，请检查网络。'
-  return error instanceof Error ? error.message : '操作失败，请重试。'
+  return error instanceof Error ? error : '操作失败，请重试。'
+}
+
+function feedbackText(feedback: Feedback): string {
+  if (feedback instanceof APIError) return feedback.localizedMessage()
+  if (typeof feedback === 'function') return feedback()
+  return t(feedback instanceof Error ? feedback.message : feedback)
 }
 
 function loggedOut() {
@@ -181,7 +188,7 @@ function loggedOut() {
 function expired(error: unknown): boolean {
   if (error instanceof APIError && error.code === 'login_required') {
     loggedOut()
-    authError.value = error.message
+    authError.value = error
     return true
   }
   return false
@@ -202,7 +209,7 @@ async function createAdministrator() {
     setupRequired.value = false
   } catch (error) {
     if (error instanceof APIError && error.code === 'already_initialized') setupRequired.value = false
-    authError.value = errorText(error)
+    authError.value = errorFeedback(error)
   } finally {
     password.value = ''
     confirmPassword.value = ''
@@ -232,7 +239,7 @@ async function signIn() {
       await nextTick()
       otpInput.value?.focus()
     } else {
-      authError.value = errorText(error)
+      authError.value = errorFeedback(error)
     }
   } finally { authBusy.value = false }
 }
@@ -243,7 +250,7 @@ async function signOut() {
     await request('/session', 'DELETE')
     loggedOut()
   } catch (error) {
-    if (!expired(error)) appError.value = errorText(error)
+    if (!expired(error)) appError.value = errorFeedback(error)
   } finally { authBusy.value = false }
 }
 
@@ -311,7 +318,7 @@ onMounted(async () => {
     account.value = await request<Account>('/session')
     await loadWorkspace()
   } catch (error) {
-    if (!(error instanceof APIError && error.status === 401)) authError.value = errorText(error)
+    if (!(error instanceof APIError && error.status === 401)) authError.value = errorFeedback(error)
   } finally { initial.value = false }
 })
 onUnmounted(() => window.removeEventListener('hashchange', fromHistory))
@@ -384,7 +391,7 @@ async function loadWorkspace() {
       nextItems.value = page.next
     }
   } catch (error) {
-    if (id === loadGeneration && !expired(error)) appError.value = errorText(error)
+    if (id === loadGeneration && !expired(error)) appError.value = errorFeedback(error)
   } finally {
     if (id === loadGeneration) {
       loading.value = false
@@ -435,7 +442,7 @@ async function hideCredential(credential: Credential) {
     }
     if (onList() && !appError.value) notice.value = '凭据已从列表删除。'
   } catch (error) {
-    if (!expired(error) && onList()) credentialError.value = errorText(error)
+    if (!expired(error) && onList()) credentialError.value = errorFeedback(error)
   } finally {
     hidingCredential.value = ''
   }
@@ -497,7 +504,7 @@ function open(value: Mode, credential?: Credential) {
   formBuild.value = undefined
   formNotes.value = value === 'notes' ? detail.value?.notes ?? '' : ''
   selectedCredential.value = credential ?? null
-  if (credential && value === 'rotate') formName.value = `${credential.name.slice(0, 70)}（新）`
+  if (credential && value === 'rotate') formName.value = t('{name}（新）', { name: credential.name.slice(0, 70) })
   if (credential && (value === 'credentialNote' || value === 'rotate')) credentialNote.value = credential.note
   percentage.value = 0
   mode.value = value
@@ -523,7 +530,7 @@ async function loadWithdrawalPreview() {
     const next = await request<{ next: ReleaseReference | null }>(`${basePath.value}/releases/${version.tag}/withdraw`)
     if (id === previewGeneration) preview.value = next
   } catch (error) {
-    if (id === previewGeneration && !expired(error)) modalError.value = errorText(error)
+    if (id === previewGeneration && !expired(error)) modalError.value = errorFeedback(error)
   } finally {
     if (id === previewGeneration) previewLoading.value = false
   }
@@ -553,7 +560,7 @@ async function loadSigningImpact(offset: number) {
   } catch (error) {
     if (id === impactGeneration && !expired(error)) {
       signingImpact.value = null
-      modalError.value = errorText(error)
+      modalError.value = errorFeedback(error)
     }
   } finally {
     if (id === impactGeneration) impactLoading.value = false
@@ -602,7 +609,7 @@ async function readProjectScript(file?: File) {
   const config = await request<GlobalSettings>('/settings')
   serverSettings.value = config
   const { scriptSourceKiB, scriptSeconds } = config.values
-  if (!file.size || file.size > scriptSourceKiB * 1024) throw new Error(`请选择 1 字节至 ${scriptSourceKiB} KiB 的 Lua 文件。`)
+  if (!file.size || file.size > scriptSourceKiB * 1024) throw new Error(t('请选择 1 字节至 {size} KiB 的 Lua 文件。', { size: scriptSourceKiB }))
   const bytes = await file.arrayBuffer()
   let source: string
   try {
@@ -618,7 +625,7 @@ async function installTotp() {
   modalBusy.value = true
   modalError.value = ''
   try { totpSetup.value = await request<TotpSetup>('/totp/setup', 'POST') }
-  catch (error) { if (!expired(error)) modalError.value = errorText(error) }
+  catch (error) { if (!expired(error)) modalError.value = errorFeedback(error) }
   finally { modalBusy.value = false }
 }
 
@@ -652,7 +659,7 @@ async function saveModal() {
     apkPackage: configureAPK.value ? formPackage.value.trim() : undefined,
     apkCertificate: configureAPK.value ? formFingerprint.value.trim() : undefined,
   }
-  let message = ''
+  let message: Feedback = ''
   try {
     switch (mode.value) {
       case 'project': {
@@ -709,7 +716,7 @@ async function saveModal() {
         serverSettings.value = config
         const limit = config.values.desktopUploadMiB * 1024 * 1024
         if (file.size < 1 || file.size > limit) {
-          modalError.value = `请选择 1 字节至 ${fileSize(limit)} 的产物。`
+          modalError.value = () => t('请选择 1 字节至 {size} 的产物。', { size: fileSize(limit) })
           return
         }
         percentage.value = 0
@@ -724,7 +731,7 @@ async function saveModal() {
         if (!version) return
         await request(`${base}/releases/${version.tag}/publish`, 'POST', { sha256: version.sha256, draftRevision: version.draftRevision ?? '' })
         await loadWorkspace()
-        message = `${version.tag} 已发布。`
+        message = () => t('{tag} 已发布。', { tag: version.tag })
         break
       case 'notes':
         if (!version) return
@@ -737,7 +744,7 @@ async function saveModal() {
         await request(`${base}/releases/${version.tag}`, 'DELETE', { draftRevision: version.draftRevision ?? '' })
         await go({ tag: '' }, true)
         if (!appError.value && !releases.value.length && offset.value) await go({ offset: Math.max(0, offset.value - 50) }, true)
-        message = `${version.tag} 草稿已删除。`
+        message = () => t('{tag} 草稿已删除。', { tag: version.tag })
         break
       case 'withdraw':
         if (!version || !preview.value) return
@@ -745,7 +752,7 @@ async function saveModal() {
           reason: withdrawalReason.value, expectedNextTag: preview.value.next?.tag ?? '',
         })
         await loadWorkspace()
-        message = `${version.tag} 已下架。`
+        message = () => t('{tag} 已下架。', { tag: version.tag })
         break
       case 'rotate':
       case 'credential': {
@@ -793,7 +800,7 @@ async function saveModal() {
       case 'security':
         if (!account.value) return
         account.value = await request<Account>(`/totp/${account.value.totp ? 'disable' : 'enable'}`, 'POST', { password: currentPassword.value, code: currentCode.value })
-        message = `两步验证已${account.value.totp ? '启用' : '关闭'}。`
+        message = account.value.totp ? '两步验证已启用。' : '两步验证已关闭。'
         break
       case 'password':
         if (newPassword.value !== confirmNewPassword.value) {
@@ -808,7 +815,7 @@ async function saveModal() {
     notice.value = message
   } catch (error) {
     if (!expired(error)) {
-      modalError.value = errorText(error)
+      modalError.value = errorFeedback(error)
       if (error instanceof APIError && error.code === 'withdrawal_preview_changed') await loadWithdrawalPreview()
       if (error instanceof APIError && error.code === 'signing_impact_changed') {
         confirmProject.value = ''
@@ -818,7 +825,7 @@ async function saveModal() {
       if (error instanceof APIError && ['draft_changed', 'artifact_changed', 'immutable_release', 'artifact_settings_changed', 'artifact_script_changed', 'project_has_releases', 'project_archived'].includes(error.code)) {
         close()
         await loadWorkspace()
-        if (!appError.value) conflict.value = errorText(error)
+        if (!appError.value) conflict.value = errorFeedback(error)
       }
     }
   } finally {
@@ -831,49 +838,55 @@ async function saveModal() {
 <template>
   <header class="topbar">
     <div class="brand"><span class="mark" aria-hidden="true">↥</span><span>Release Dispatcher</span></div>
-    <div v-if="account" class="actions">
-      <button class="quiet" @click="open('security')">{{ account.username }}<span class="account-label"> · 账号安全</span></button>
-      <button class="quiet" :disabled="authBusy" @click="signOut">退出</button>
+    <div class="actions">
+      <select class="locale-select" :aria-label="t('语言')" :value="locale" @change="setLocale(($event.target as HTMLSelectElement).value)">
+        <option value="zh-CN" lang="zh-CN">简体中文</option>
+        <option value="en" lang="en">English</option>
+      </select>
+      <template v-if="account">
+        <button class="quiet account-button" @click="open('security')">{{ account.username }}<span class="account-label"> · {{ t('账号安全') }}</span></button>
+        <button class="quiet" :disabled="authBusy" @click="signOut">{{ t('退出') }}</button>
+      </template>
     </div>
   </header>
-  <div v-if="initial" class="login-stage"><p role="status">正在打开更新中心…</p></div>
+  <div v-if="initial" class="login-stage"><p role="status">{{ t('正在打开更新中心…') }}</p></div>
   <main v-else-if="setupRequired" class="login-stage">
     <form class="login-card" @submit.prevent="createAdministrator">
-      <h1>创建管理员</h1>
-      <p class="muted">从容器启动日志复制最新的初始化码，填写后创建账号。初始化码有效期为 10 分钟，过期后重启容器即可获取新码。</p>
+      <h1>{{ t('创建管理员') }}</h1>
+      <p class="muted">{{ t('从容器启动日志复制最新的初始化码，填写后创建账号。初始化码有效期为 10 分钟，过期后重启容器即可获取新码。') }}</p>
       <code>docker compose logs dispatcher</code>
-      <label>初始化码<input v-model.trim="setupCode" type="password" autocomplete="off" spellcheck="false" maxlength="43" required></label>
-      <label>用户名<input v-model.trim="username" name="username" autocomplete="username" pattern="[A-Za-z0-9_.\-]{1,64}" maxlength="64" required></label>
-      <label>密码<input v-model="password" type="password" autocomplete="new-password" minlength="14" maxlength="256" required></label>
-      <label>确认密码<input v-model="confirmPassword" type="password" autocomplete="new-password" minlength="14" maxlength="256" required></label>
-      <p v-if="authError" class="error" role="alert">{{ authError }}</p>
-      <button class="primary" :disabled="authBusy">{{ authBusy ? '正在创建…' : '创建管理员' }}</button>
+      <label>{{ t('初始化码') }}<input v-model.trim="setupCode" type="password" autocomplete="off" spellcheck="false" maxlength="43" required></label>
+      <label>{{ t('用户名') }}<input v-model.trim="username" name="username" autocomplete="username" pattern="[A-Za-z0-9_.\-]{1,64}" maxlength="64" required></label>
+      <label>{{ t('密码') }}<input v-model="password" type="password" autocomplete="new-password" minlength="14" maxlength="256" required></label>
+      <label>{{ t('确认密码') }}<input v-model="confirmPassword" type="password" autocomplete="new-password" minlength="14" maxlength="256" required></label>
+      <p v-if="authError" class="error" role="alert">{{ feedbackText(authError) }}</p>
+      <button class="primary" :disabled="authBusy">{{ authBusy ? t('正在创建…') : t('创建管理员') }}</button>
     </form>
   </main>
   <main v-else-if="!account" class="login-stage">
     <form class="login-card" @submit.prevent="signIn">
-      <h1>登录更新中心</h1>
+      <h1>{{ t('登录更新中心') }}</h1>
       <template v-if="!needsCode">
-        <label>账号<input v-model="username" name="username" autocomplete="username" maxlength="64" required autofocus></label>
-        <label>密码<input v-model="password" name="password" type="password" autocomplete="current-password" maxlength="256" required></label>
+        <label>{{ t('账号') }}<input v-model="username" name="username" autocomplete="username" maxlength="64" required autofocus></label>
+        <label>{{ t('密码') }}<input v-model="password" name="password" type="password" autocomplete="current-password" maxlength="256" required></label>
       </template>
       <template v-else>
-        <p class="muted">请输入验证器里的六位验证码。</p>
-        <label>两步验证码<input ref="otpInput" v-model="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label>
+        <p class="muted">{{ t('请输入验证器里的六位验证码。') }}</p>
+        <label>{{ t('两步验证码') }}<input ref="otpInput" v-model="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label>
       </template>
-      <p v-if="authError" class="error" role="alert">{{ authError }}</p>
-      <button class="primary" :disabled="authBusy">{{ authBusy ? '正在验证…' : needsCode ? '验证并登录' : '登录' }}</button>
-      <button v-if="needsCode" type="button" class="quiet" :disabled="authBusy" @click="needsCode = false; password = ''; code = ''; authError = ''">返回账号登录</button>
+      <p v-if="authError" class="error" role="alert">{{ feedbackText(authError) }}</p>
+      <button class="primary" :disabled="authBusy">{{ authBusy ? t('正在验证…') : needsCode ? t('验证并登录') : t('登录') }}</button>
+      <button v-if="needsCode" type="button" class="quiet" :disabled="authBusy" @click="needsCode = false; password = ''; code = ''; authError = ''">{{ t('返回账号登录') }}</button>
     </form>
   </main>
   <div v-else class="workspace">
-    <aside class="sidebar" aria-label="项目导航">
+    <aside class="sidebar" :aria-label="t('项目导航')">
       <div class="workspace-nav">
-        <a class="overview-link" :href="overviewLink" :aria-current="!route.slug && !route.activity && !route.globalSettings ? 'page' : undefined"><span class="nav-symbol nav-grid" aria-hidden="true"></span>项目总览</a>
-        <a class="overview-link" :href="activityLink()" :aria-current="route.activity ? 'page' : undefined"><span class="nav-symbol nav-history" aria-hidden="true"></span>操作记录</a>
-        <a class="overview-link" :href="settingsLink" :aria-current="route.globalSettings ? 'page' : undefined"><span class="nav-symbol nav-settings" aria-hidden="true"></span>全局设置</a>
+        <a class="overview-link" :href="overviewLink" :aria-current="!route.slug && !route.activity && !route.globalSettings ? 'page' : undefined"><span class="nav-symbol nav-grid" aria-hidden="true"></span>{{ t('项目总览') }}</a>
+        <a class="overview-link" :href="activityLink()" :aria-current="route.activity ? 'page' : undefined"><span class="nav-symbol nav-history" aria-hidden="true"></span>{{ t('操作记录') }}</a>
+        <a class="overview-link" :href="settingsLink" :aria-current="route.globalSettings ? 'page' : undefined"><span class="nav-symbol nav-settings" aria-hidden="true"></span>{{ t('全局设置') }}</a>
       </div>
-      <div class="sidebar-head"><span>项目</span><button type="button" class="add" aria-label="新建项目" @click="open('project')">＋</button></div>
+      <div class="sidebar-head"><span>{{ t('项目') }}</span><button type="button" class="add" :aria-label="t('新建项目')" @click="open('project')">＋</button></div>
       <nav class="project-list">
         <a v-for="project in projects" :key="project.slug" :href="link(project.slug)" :aria-current="route.slug === project.slug ? 'page' : undefined">
           <span class="project-icon" :class="targets[project.target].platform" aria-hidden="true">{{ platforms[targets[project.target].platform].icon }}</span>{{ project.name }}
@@ -882,13 +895,13 @@ async function saveModal() {
     </aside>
     <main class="main">
       <div v-if="appError" class="error error-banner" role="alert">
-        {{ appError }}
-        <button class="quiet" @click="loadWorkspace">重试</button>
-        <button v-if="route.tag && route.tab === 'releases'" class="quiet" @click="go({ tag: '' }, true)">返回版本列表</button>
+        {{ feedbackText(appError) }}
+        <button class="quiet" @click="loadWorkspace">{{ t('重试') }}</button>
+        <button v-if="route.tag && route.tab === 'releases'" class="quiet" @click="go({ tag: '' }, true)">{{ t('返回版本列表') }}</button>
       </div>
-      <p v-if="notice" class="notice" role="status">{{ notice }}</p>
-      <p v-if="conflict" class="error error-banner" role="alert">{{ conflict }}</p>
-      <p v-if="loading" class="loading-status muted" role="status">正在加载…</p>
+      <p v-if="notice" class="notice" role="status">{{ feedbackText(notice) }}</p>
+      <p v-if="conflict" class="error error-banner" role="alert">{{ feedbackText(conflict) }}</p>
+      <p v-if="loading" class="loading-status muted" role="status">{{ t('正在加载…') }}</p>
       <template v-if="route.globalSettings">
         <GlobalSettingsPanel v-if="serverSettings && showContent" :config="serverSettings"
                              @saved="serverSettings = $event" @reload="loadWorkspace" @login-required="expired" />
@@ -896,30 +909,30 @@ async function saveModal() {
       <template v-else-if="route.activity && showContent">
         <ActivityPanel :items="activities" :filters="route.activityFilters" :release-link="link" :projects="projects" @filter="filterActivity" @refresh="loadWorkspace" />
         <div v-if="page || nextItems !== null" class="pages actions">
-          <button v-if="page" class="outline" @click="goPage(Math.max(0, page - 50))">上一页</button>
-          <span class="muted">第 {{ Math.floor(page / 50) + 1 }} 页</span>
-          <button v-if="nextItems !== null" class="outline" @click="goPage(nextItems)">下一页</button>
+          <button v-if="page" class="outline" @click="goPage(Math.max(0, page - 50))">{{ t('上一页') }}</button>
+          <span class="muted">{{ t('第 {page} 页', { page: Math.floor(page / 50) + 1 }) }}</span>
+          <button v-if="nextItems !== null" class="outline" @click="goPage(nextItems)">{{ t('下一页') }}</button>
         </div>
       </template>
       <template v-else-if="!route.slug && showContent">
         <ProjectOverviewPanel :projects="projects" :filters="route.projectFilters" :link="link" @filter="filterProjects" @create="open('project')" />
         <div v-if="projectOffset || nextProjects !== null" class="pages actions">
-          <button v-if="projectOffset" class="outline" @click="go({ projectOffset: Math.max(0, projectOffset - 50) })">上一页</button>
-          <span class="muted">第 {{ Math.floor(projectOffset / 50) + 1 }} 页</span>
-          <button v-if="nextProjects !== null" class="outline" @click="go({ projectOffset: nextProjects })">下一页</button>
+          <button v-if="projectOffset" class="outline" @click="go({ projectOffset: Math.max(0, projectOffset - 50) })">{{ t('上一页') }}</button>
+          <span class="muted">{{ t('第 {page} 页', { page: Math.floor(projectOffset / 50) + 1 }) }}</span>
+          <button v-if="nextProjects !== null" class="outline" @click="go({ projectOffset: nextProjects })">{{ t('下一页') }}</button>
         </div>
       </template>
       <template v-else-if="selected">
-        <p class="breadcrumb"><a :href="overviewLink">项目总览</a> <span aria-hidden="true">›</span> {{ selected.name }}</p>
+        <p class="breadcrumb"><a :href="overviewLink">{{ t('项目总览') }}</a> <span aria-hidden="true">›</span> {{ selected.name }}</p>
         <div class="project-header">
-          <div><h1>{{ selected.name }}</h1><div class="project-meta"><span class="target">{{ targetLabel(selected.target) }}</span><code>{{ selected.slug }}</code><span v-if="selected.archivedAt" class="status closed">已归档</span></div></div>
+          <div><h1>{{ selected.name }}</h1><div class="project-meta"><span class="target">{{ targetLabel(selected.target) }}</span><code>{{ selected.slug }}</code><span v-if="selected.archivedAt" class="status closed">{{ t('已归档') }}</span></div></div>
           <div class="actions">
-            <a class="outline action-link" :href="activityLink(selected.slug)">操作记录</a>
-            <button v-if="tab !== 'settings' && (tab !== 'releases' || !route.tag) && (tab !== 'signing' || !selected.signing)" class="primary" :disabled="loading" @click="primaryAction">＋ {{ tabActions[tab] }}</button>
+            <a class="outline action-link" :href="activityLink(selected.slug)">{{ t('操作记录') }}</a>
+            <button v-if="tab !== 'settings' && (tab !== 'releases' || !route.tag) && (tab !== 'signing' || !selected.signing)" class="primary" :disabled="loading" @click="primaryAction">＋ {{ t(tabActions[tab]) }}</button>
           </div>
         </div>
-        <nav class="tabs" aria-label="项目管理">
-          <button v-for="item in tabs" :key="item.id" :aria-pressed="tab === item.id" @click="selectTab(item.id)">{{ item.label }}</button>
+        <nav class="tabs" :aria-label="t('项目管理')">
+          <button v-for="item in tabs" :key="item.id" :aria-pressed="tab === item.id" @click="selectTab(item.id)">{{ t(item.label) }}</button>
         </nav>
         <template v-if="showContent">
           <ReleasePanel v-if="tab === 'releases'" :project="selected" :releases="releases" :detail="detail"
@@ -931,12 +944,12 @@ async function saveModal() {
           <SigningPanel v-else-if="tab === 'signing'" :project="selected" :signing="signing" :history="signingHistory"
                         @export="open('public')" @revoke="open('revokeSigning')" @settings="selectTab('settings')" />
           <CredentialsPanel v-else :kind="credentialKind" :credentials="credentials" :status="route.credentialStatus"
-                            :hiding="hidingCredential" :error="credentialError"
+                            :hiding="hidingCredential" :error="feedbackText(credentialError)"
                             @filter="go({ credentialStatus: $event, credentialOffset: 0 })" @refresh="loadWorkspace" @action="open" @hide="hideCredential" />
           <div v-if="(tab !== 'releases' || !route.tag) && (page || nextItems !== null)" class="pages actions">
-            <button v-if="page" class="outline" @click="goPage(Math.max(0, page - 50))">上一页</button>
-            <span class="muted">第 {{ Math.floor(page / 50) + 1 }} 页</span>
-            <button v-if="nextItems !== null" class="outline" @click="goPage(nextItems)">下一页</button>
+            <button v-if="page" class="outline" @click="goPage(Math.max(0, page - 50))">{{ t('上一页') }}</button>
+            <span class="muted">{{ t('第 {page} 页', { page: Math.floor(page / 50) + 1 }) }}</span>
+            <button v-if="nextItems !== null" class="outline" @click="goPage(nextItems)">{{ t('下一页') }}</button>
           </div>
         </template>
       </template>
@@ -944,185 +957,185 @@ async function saveModal() {
   </div>
 
   <dialog ref="dialog" aria-labelledby="dialog-title" @close="resetDialog" @cancel="(modalBusy || mode === 'value') && $event.preventDefault()">
-    <div class="dialog-head"><h2 id="dialog-title">{{ mode === 'credential' ? tabActions[tab] : titles[mode] }}</h2><button type="button" class="quiet" :disabled="modalBusy" aria-label="关闭" @click="close">×</button></div>
+    <div class="dialog-head"><h2 id="dialog-title">{{ t(mode === 'credential' ? tabActions[tab] : titles[mode]) }}</h2><button type="button" class="quiet" :disabled="modalBusy" :aria-label="t('关闭')" @click="close">×</button></div>
     <form @submit.prevent="saveModal">
       <fieldset :disabled="modalBusy" class="dialog-form">
         <template v-if="mode === 'project' || mode === 'verification'">
-          <label>项目名称<input v-model="formName" placeholder="例如 Kindle Voyage" maxlength="80" required></label>
+          <label>{{ t('项目名称') }}<input v-model="formName" :placeholder="t('例如 Kindle Voyage')" maxlength="80" required></label>
           <template v-if="mode === 'project'">
-            <label>项目标识<input v-model="formSlug" placeholder="例如 kindle-voyage" pattern="[a-z0-9](?:[a-z0-9\-]{0,34}[a-z0-9])?" maxlength="36" required></label>
-            <label>平台<select v-model="formPlatform"><option v-for="(platform, value) in platforms" :key="value" :value="value">{{ platform.name }}</option></select></label>
-            <label>架构<select v-model="formTarget"><option v-for="target in formArchitectures" :key="target" :value="target">{{ architectures[targets[target].arch] }}</option></select></label>
+            <label>{{ t('项目标识') }}<input v-model="formSlug" :placeholder="t('例如 kindle-voyage')" pattern="[a-z0-9](?:[a-z0-9\-]{0,34}[a-z0-9])?" maxlength="36" required></label>
+            <label>{{ t('平台') }}<select v-model="formPlatform"><option v-for="(platform, value) in platforms" :key="value" :value="value">{{ t(platform.name) }}</option></select></label>
+            <label>{{ t('架构') }}<select v-model="formTarget"><option v-for="target in formArchitectures" :key="target" :value="target">{{ architectures[targets[target].arch] }}</option></select></label>
           </template>
           <template v-if="platforms[formPlatform].builtin">
             <label class="checkbox-label">
               <input v-model="formVerifyArtifacts" type="checkbox" :aria-describedby="formVerifyArtifacts ? 'verification-hint' : undefined">
-              启用内置产物校验
+              {{ t('启用内置产物校验') }}
             </label>
-            <p v-if="formVerifyArtifacts" id="verification-hint" class="muted">{{ platforms[formPlatform].verification }}</p>
+            <p v-if="formVerifyArtifacts" id="verification-hint" class="muted">{{ t(platforms[formPlatform].verification) }}</p>
           </template>
           <template v-if="configureAPK">
-            <label>Android 包名<input v-model="formPackage" placeholder="com.CompanyName.OwlAssistant" maxlength="255" required></label>
-            <label>APK 签名证书 SHA-256<input v-model="formFingerprint" placeholder="64 位十六进制指纹" maxlength="95" required></label>
-            <p class="muted">填写当前发布所用 Android 签名证书的指纹。</p>
+            <label>{{ t('Android 包名') }}<input v-model="formPackage" placeholder="com.CompanyName.OwlAssistant" maxlength="255" required></label>
+            <label>{{ t('APK 签名证书 SHA-256') }}<input v-model="formFingerprint" :placeholder="t('64 位十六进制指纹')" maxlength="95" required></label>
+            <p class="muted">{{ t('填写当前发布所用 Android 签名证书的指纹。') }}</p>
           </template>
           <div class="project-script-field">
             <label class="checkbox-label">
               <input v-model="formConfigureScript" type="checkbox">
-              配置 Lua 校验脚本
+              {{ t('配置 Lua 校验脚本') }}
             </label>
             <template v-if="formConfigureScript">
-              <p class="muted">UTF-8 Lua 文件<template v-if="serverSettings">，最多 {{ serverSettings.values.scriptSourceKiB }} KiB</template>。</p>
+              <p class="muted">{{ serverSettings ? t('UTF-8 Lua 文件，最多 {size} KiB。', { size: serverSettings.values.scriptSourceKiB }) : t('UTF-8 Lua 文件。') }}</p>
               <input ref="formScriptInput" type="file" accept=".lua" hidden @change="selectScript">
-              <p v-if="formScriptFile" class="script-file-name" role="status">已选择 <code>{{ formScriptFile.name }}</code></p>
-              <p v-else-if="removeScript" class="muted" role="status">保存后将移除当前脚本。</p>
-              <p v-else-if="formScriptSHA256" class="muted">已配置脚本。</p>
+              <p v-if="formScriptFile" class="script-file-name" role="status">{{ t('已选择 {filename}', { filename: formScriptFile.name }) }}</p>
+              <p v-else-if="removeScript" class="muted" role="status">{{ t('保存后将移除当前脚本。') }}</p>
+              <p v-else-if="formScriptSHA256" class="muted">{{ t('已配置脚本。') }}</p>
               <div class="actions">
-                <button type="button" class="outline" @click="formScriptInput?.click()">{{ formScriptFile ? '换一个文件' : formScriptSHA256 && !removeScript ? '替换脚本' : '选择 Lua 文件' }}</button>
-                <button v-if="formScriptFile" type="button" class="quiet" @click="formScriptFile = undefined">取消选择</button>
-                <button v-else-if="removeScript" type="button" class="quiet" @click="removeScript = false">撤销移除</button>
-                <button v-else-if="formScriptSHA256" type="button" class="quiet" @click="removeScript = true">移除脚本</button>
+                <button type="button" class="outline" @click="formScriptInput?.click()">{{ formScriptFile ? t('换一个文件') : formScriptSHA256 && !removeScript ? t('替换脚本') : t('选择 Lua 文件') }}</button>
+                <button v-if="formScriptFile" type="button" class="quiet" @click="formScriptFile = undefined">{{ t('取消选择') }}</button>
+                <button v-else-if="removeScript" type="button" class="quiet" @click="removeScript = false">{{ t('撤销移除') }}</button>
+                <button v-else-if="formScriptSHA256" type="button" class="quiet" @click="removeScript = true">{{ t('移除脚本') }}</button>
               </div>
             </template>
-            <p v-else-if="formScriptSHA256" class="muted" role="status">保存后将移除当前脚本。</p>
+            <p v-else-if="formScriptSHA256" class="muted" role="status">{{ t('保存后将移除当前脚本。') }}</p>
           </div>
         </template>
         <template v-else-if="projectConfirmationRequired">
-          <p v-if="mode === 'deleteProject'">删除「{{ selected?.name }}」会永久移除项目、草稿、关联产物和凭据。</p>
-          <p v-else>归档「{{ selected?.name }}」会暂停发布、设备更新和分享下载。恢复后可继续分发在架版本。</p>
-          <label>输入项目标识 <code>{{ selected?.slug }}</code> 确认
+          <p v-if="mode === 'deleteProject'">{{ t('删除「{name}」会永久移除项目、草稿、关联产物和凭据。', { name: selected?.name ?? '' }) }}</p>
+          <p v-else>{{ t('归档「{name}」会暂停发布、设备更新和分享下载。恢复后可继续分发在架版本。', { name: selected?.name ?? '' }) }}</p>
+          <label>{{ t('输入项目标识 {project} 确认', { project: selected?.slug ?? '' }) }}
             <input v-model="confirmProject" autocomplete="off" spellcheck="false" maxlength="36" required>
           </label>
         </template>
-        <p v-else-if="mode === 'restoreProject'">恢复「{{ selected?.name }}」后，设备可以获取在架版本，仍有效的分享链接也会恢复下载。</p>
+        <p v-else-if="mode === 'restoreProject'">{{ t('恢复「{name}」后，设备可以获取在架版本，仍有效的分享链接也会恢复下载。', { name: selected?.name ?? '' }) }}</p>
         <template v-else-if="mode === 'tag'">
-          <label>版本 Tag<input v-model="formTag" placeholder="v1.2.3" pattern="v(0|[1-9][0-9]{0,2})[.](0|[1-9][0-9]{0,2})[.](0|[1-9][0-9]{0,2})" required></label>
+          <label>{{ t('版本 Tag') }}<input v-model="formTag" placeholder="v1.2.3" pattern="v(0|[1-9][0-9]{0,2})[.](0|[1-9][0-9]{0,2})[.](0|[1-9][0-9]{0,2})" required></label>
           <label v-if="selectedPlatform === 'android'">Android versionCode<input v-model.number="formBuild" type="number" min="1" max="2100000000" required></label>
-          <label>更新说明（可选）<textarea v-model="formNotes" rows="3" maxlength="400"></textarea></label>
+          <label>{{ t('更新说明（可选）') }}<textarea v-model="formNotes" rows="3" maxlength="400"></textarea></label>
         </template>
         <template v-else-if="mode === 'artifact'">
-          <p class="muted">{{ detail?.tag }} · {{ selectedArtifact?.artifact }}<template v-if="artifactUploadMiB"> · 上限 {{ artifactUploadMiB }} MiB</template></p>
+          <p class="muted">{{ detail?.tag }} · {{ t(selectedArtifact?.artifact ?? '') }}<template v-if="artifactUploadMiB"> · {{ t('上限 {size} MiB', { size: artifactUploadMiB }) }}</template></p>
           <div class="drop-zone" :class="{ dragging: draggingFile }" @dragenter.prevent="draggingFile = !modalBusy" @dragover.prevent
                @dragleave="draggingFile = false" @drop.prevent="dropFile">
-            <label>选择产物<input ref="artifactInput" type="file" :accept="selectedArtifact?.accept || undefined" required @change="selectFile"></label>
-            <p class="muted">也可以把文件拖到这里。</p>
+            <label>{{ t('选择产物') }}<input ref="artifactInput" type="file" :accept="selectedArtifact?.accept || undefined" required @change="selectFile"></label>
+            <p class="muted">{{ t('也可以把文件拖到这里。') }}</p>
           </div>
           <template v-if="modalBusy">
-            <progress :value="percentage" max="100" aria-label="上传进度"></progress>
-            <p class="muted" role="status">{{ percentage === 100 ? '正在处理产物…' : `上传中 ${percentage}%` }}</p>
+            <progress :value="percentage" max="100" :aria-label="t('上传进度')"></progress>
+            <p class="muted" role="status">{{ percentage === 100 ? t('正在处理产物…') : t('上传中 {percent}%', { percent: percentage }) }}</p>
           </template>
         </template>
         <template v-else-if="mode === 'publish' && detail">
-          <p>发布 {{ detail.tag }} 后，项目客户端即可获取新版本。发布后的产物无法替换，请最后核对一次。</p>
+          <p>{{ t('发布 {tag} 后，项目客户端即可获取新版本。发布后的产物无法替换，请最后核对一次。', { tag: detail.tag }) }}</p>
           <dl>
             <dt>Tag</dt><dd>{{ detail.tag }}</dd>
-            <dt>构建号</dt><dd>{{ detail.build }}</dd>
-            <dt>产物</dt><dd>{{ detail.artifactName || selectedArtifact?.artifact }} · {{ fileSize(detail.size) }}</dd>
+            <dt>{{ t('构建号') }}</dt><dd>{{ detail.build }}</dd>
+            <dt>{{ t('产物') }}</dt><dd>{{ detail.artifactName || t(selectedArtifact?.artifact ?? '') }} · {{ fileSize(detail.size) }}</dd>
             <dt>SHA-256</dt><dd><code :title="detail.sha256">{{ detail.sha256.slice(0, 12) }}…</code></dd>
-            <dt>产物校验</dt><dd>{{ checkLabels[detail.check] }}</dd>
-            <dt>更新说明</dt><dd class="release-notes">{{ detail.notes || '未填写' }}</dd>
+            <dt>{{ t('产物校验') }}</dt><dd>{{ t(checkLabels[detail.check]) }}</dd>
+            <dt>{{ t('更新说明') }}</dt><dd class="release-notes">{{ detail.notes || t('未填写') }}</dd>
           </dl>
         </template>
-        <label v-else-if="mode === 'notes'">更新说明<textarea v-model="formNotes" maxlength="400" rows="5"></textarea></label>
-        <p v-else-if="mode === 'deleteDraft'">删除 {{ detail?.tag }} 的草稿和产物关联。删除后可重新使用此 Tag 和构建号。</p>
+        <label v-else-if="mode === 'notes'">{{ t('更新说明') }}<textarea v-model="formNotes" maxlength="400" rows="5"></textarea></label>
+        <p v-else-if="mode === 'deleteDraft'">{{ t('删除 {tag} 的草稿和产物关联。删除后可重新使用此 Tag 和构建号。', { tag: detail?.tag ?? '' }) }}</p>
         <template v-else-if="mode === 'withdraw'">
-          <p>下架 {{ detail?.tag }} 后，该版本立即停止分发。已经安装的设备可继续使用，需要更高的构建号才能升级。</p>
-          <p v-if="previewLoading" class="muted" role="status">正在确认下架后的可用版本…</p>
+          <p>{{ t('下架 {tag} 后，该版本立即停止分发。已经安装的设备可继续使用，需要更高的构建号才能升级。', { tag: detail?.tag ?? '' }) }}</p>
+          <p v-if="previewLoading" class="muted" role="status">{{ t('正在确认下架后的可用版本…') }}</p>
           <div v-else-if="preview" class="withdrawal-preview">
-            <strong>下架后设备可检查到</strong>
-            <p v-if="preview.next">{{ preview.next.tag }} · 构建 {{ preview.next.build }}</p>
-            <p v-else>无可用版本</p>
+            <strong>{{ t('下架后设备可检查到') }}</strong>
+            <p v-if="preview.next">{{ t('{tag} · 构建 {build}', { tag: preview.next.tag, build: preview.next.build }) }}</p>
+            <p v-else>{{ t('无可用版本') }}</p>
           </div>
-          <button v-else type="button" class="outline" @click="modalError = ''; loadWithdrawalPreview()">重试预览</button>
-          <label>下架原因（可选）<textarea v-model="withdrawalReason" rows="3" maxlength="240"></textarea></label>
+          <button v-else type="button" class="outline" @click="modalError = ''; loadWithdrawalPreview()">{{ t('重试预览') }}</button>
+          <label>{{ t('下架原因（可选）') }}<textarea v-model="withdrawalReason" rows="3" maxlength="240"></textarea></label>
         </template>
         <template v-else-if="mode === 'credential' || mode === 'rotate' || mode === 'credentialNote'">
-          <p v-if="mode === 'rotate'">先为「{{ selectedCredential?.name }}」创建替换 Key，旧 Key 会继续生效。</p>
+          <p v-if="mode === 'rotate'">{{ t('先为「{name}」创建替换 Key，旧 Key 会继续生效。', { name: selectedCredential?.name ?? '' }) }}</p>
           <p v-else-if="mode === 'credentialNote'">{{ selectedCredential?.name }}</p>
-          <label v-if="mode !== 'credentialNote'">名称<input v-model="formName" :placeholder="tab === 'client' ? '例如 书桌 Kindle' : '例如 android-release'" maxlength="80" required></label>
-          <label>用途备注（可选）<textarea v-model="credentialNote" rows="3" maxlength="240"></textarea></label>
-          <p v-if="mode === 'credential'" class="muted">项目 {{ selected?.slug }} · {{ tab === 'client' ? '仅检查和下载' : '仅上传和发布' }}</p>
+          <label v-if="mode !== 'credentialNote'">{{ t('名称') }}<input v-model="formName" :placeholder="tab === 'client' ? t('例如 书桌 Kindle') : t('例如 android-release')" maxlength="80" required></label>
+          <label>{{ t('用途备注（可选）') }}<textarea v-model="credentialNote" rows="3" maxlength="240"></textarea></label>
+          <p v-if="mode === 'credential'" class="muted">{{ t('项目 {project} · {scope}', { project: selected?.slug ?? '', scope: t(tab === 'client' ? '仅检查和下载' : '仅上传和发布') }) }}</p>
         </template>
-        <p v-else-if="mode === 'completeRotation'">「{{ selectedCredential?.name }}」已成功上传。确认后会立即撤销旧 Key「{{ selectedCredential?.replacesName }}」。</p>
+        <p v-else-if="mode === 'completeRotation'">{{ t('「{newKey}」已成功上传。确认后会立即撤销旧 Key「{oldKey}」。', { newKey: selectedCredential?.name ?? '', oldKey: selectedCredential?.replacesName ?? '' }) }}</p>
         <template v-else-if="mode === 'revoke'">
-          <p>撤销「{{ selectedCredential?.name }}」后，该凭据将立即失效。</p>
+          <p>{{ t('撤销「{name}」后，该凭据将立即失效。', { name: selectedCredential?.name ?? '' }) }}</p>
           <p v-if="selectedCredential?.replacementName && !selectedCredential.replacementUsed" class="error">
-            替换 Key「{{ selectedCredential.replacementName }}」还没有成功上传记录。提前撤销可能导致工作流无法发版。
+            {{ t('替换 Key「{name}」还没有成功上传记录。提前撤销可能导致工作流无法发版。', { name: selectedCredential.replacementName }) }}
           </p>
         </template>
-        <p v-else-if="mode === 'sign'">私钥由服务加密保管。请下载公钥或复制原始公钥，用于构建客户端。</p>
+        <p v-else-if="mode === 'sign'">{{ t('私钥由服务加密保管。请下载公钥或复制原始公钥，用于构建客户端。') }}</p>
         <template v-else-if="mode === 'revokeSigning'">
-          <p>撤销后，受影响的在架版本会立即下架。要恢复更新，请用新公钥重新构建客户端并手动安装到设备。</p>
-          <p v-if="impactLoading" class="muted" role="status">正在查询受影响版本…</p>
+          <p>{{ t('撤销后，受影响的在架版本会立即下架。要恢复更新，请用新公钥重新构建客户端并手动安装到设备。') }}</p>
+          <p v-if="impactLoading" class="muted" role="status">{{ t('正在查询受影响版本…') }}</p>
           <div v-else-if="signingImpact" class="withdrawal-preview">
-            <strong>将下架 {{ signingImpact.count }} 个版本</strong>
+            <strong>{{ t('将下架 {count} 个版本', { count: signingImpact.count }) }}</strong>
             <ul v-if="signingImpact.items.length" class="affected-releases">
-              <li v-for="item in signingImpact.items" :key="item.tag"><code>{{ item.tag }}</code> · 构建 {{ item.build }}</li>
+              <li v-for="item in signingImpact.items" :key="item.tag">{{ t('{tag} · 构建 {build}', { tag: item.tag, build: item.build }) }}</li>
             </ul>
             <div v-if="impactOffset || signingImpact.next !== null" class="actions">
-              <button v-if="impactOffset" type="button" class="outline" @click="loadSigningImpact(Math.max(0, impactOffset - 50))">上一页</button>
-              <button v-if="signingImpact.next !== null" type="button" class="outline" @click="loadSigningImpact(signingImpact.next)">下一页</button>
+              <button v-if="impactOffset" type="button" class="outline" @click="loadSigningImpact(Math.max(0, impactOffset - 50))">{{ t('上一页') }}</button>
+              <button v-if="signingImpact.next !== null" type="button" class="outline" @click="loadSigningImpact(signingImpact.next)">{{ t('下一页') }}</button>
             </div>
           </div>
-          <button v-else type="button" class="outline" @click="modalError = ''; loadSigningImpact(0)">重试预览</button>
-          <label>输入项目标识 <code>{{ selected?.slug }}</code> 确认
+          <button v-else type="button" class="outline" @click="modalError = ''; loadSigningImpact(0)">{{ t('重试预览') }}</button>
+          <label>{{ t('输入项目标识 {project} 确认', { project: selected?.slug ?? '' }) }}
             <input v-model="confirmProject" autocomplete="off" spellcheck="false" maxlength="36" required>
           </label>
         </template>
         <template v-else-if="mode === 'value'">
-          <p>凭据只在创建时显示一次。关闭前请复制并妥善保存。</p>
+          <p>{{ t('凭据只在创建时显示一次。关闭前请复制并妥善保存。') }}</p>
           <p class="muted">{{ credentialHint }}</p>
-          <p v-if="isRotation" class="muted">更新工作流 Secret 后运行上传。成功后回到列表刷新，从新 Key 的记录撤销旧 Key。</p>
+          <p v-if="isRotation" class="muted">{{ t('更新工作流 Secret 后运行上传。成功后回到列表刷新，从新 Key 的记录撤销旧 Key。') }}</p>
           <label>{{ tab === 'client' ? 'Client Key' : 'API Key' }}<input :value="visibleKey" readonly spellcheck="false"></label>
-          <label v-if="kindleClientConfig">Kindle 配置<textarea :value="kindleClientConfig" rows="3" readonly spellcheck="false"></textarea></label>
+          <label v-if="kindleClientConfig">{{ t('Kindle 配置') }}<textarea :value="kindleClientConfig" rows="3" readonly spellcheck="false"></textarea></label>
           <div class="actions">
-            <button type="button" class="outline" @click="copy(visibleKey, 'key')">{{ copied === 'key' ? '已复制' : '复制凭据' }}</button>
-            <button v-if="kindleClientConfig" type="button" class="outline" @click="copy(kindleClientConfig, 'config')">{{ copied === 'config' ? '已复制' : '复制设备配置' }}</button>
+            <button type="button" class="outline" @click="copy(visibleKey, 'key')">{{ copied === 'key' ? t('已复制') : t('复制凭据') }}</button>
+            <button v-if="kindleClientConfig" type="button" class="outline" @click="copy(kindleClientConfig, 'config')">{{ copied === 'config' ? t('已复制') : t('复制设备配置') }}</button>
           </div>
         </template>
         <template v-else-if="mode === 'public' && signing">
-          <label>Ed25519 公钥（PEM）<textarea :value="signing.pem" readonly rows="4" spellcheck="false"></textarea></label>
-          <label>原始公钥（Base64）<input :value="signing.raw" readonly spellcheck="false"></label>
+          <label>{{ t('Ed25519 公钥（PEM）') }}<textarea :value="signing.pem" readonly rows="4" spellcheck="false"></textarea></label>
+          <label>{{ t('原始公钥（Base64）') }}<input :value="signing.raw" readonly spellcheck="false"></label>
           <div class="actions">
-            <button type="button" class="outline" @click="copy(signing.raw, 'raw')">{{ copied === 'raw' ? '已复制' : '复制 Base64' }}</button>
-            <button type="button" class="outline" @click="downloadPublicKey">下载 PEM</button>
+            <button type="button" class="outline" @click="copy(signing.raw, 'raw')">{{ copied === 'raw' ? t('已复制') : t('复制 Base64') }}</button>
+            <button type="button" class="outline" @click="downloadPublicKey">{{ t('下载 PEM') }}</button>
           </div>
         </template>
         <template v-else-if="mode === 'security' && account">
-          <div><button type="button" class="outline" @click="openPasswordChange">修改密码</button></div>
-          <p>两步验证<span class="status" :class="account.totp ? 'good' : 'closed'">{{ account.totp ? '已启用' : '未启用' }}</span></p>
-          <button v-if="!account.totp && !totpSetup" type="button" class="outline" @click="installTotp">设置两步验证</button>
+          <div><button type="button" class="outline" @click="openPasswordChange">{{ t('修改密码') }}</button></div>
+          <p>{{ t('两步验证') }}<span class="status" :class="account.totp ? 'good' : 'closed'">{{ account.totp ? t('已启用') : t('未启用') }}</span></p>
+          <button v-if="!account.totp && !totpSetup" type="button" class="outline" @click="installTotp">{{ t('设置两步验证') }}</button>
           <template v-else>
             <template v-if="totpSetup">
-              <p class="muted">用验证器扫描二维码，或手动输入设置密钥。</p>
-              <img :src="totpSetup.image" alt="两步验证设置二维码" width="160" height="160">
-              <label>设置密钥<input :value="totpSetup.secret" readonly></label>
-              <div><button type="button" class="outline" @click="copy(totpSetup.secret, 'totp')">{{ copied === 'totp' ? '已复制' : '复制设置密钥' }}</button></div>
+              <p class="muted">{{ t('用验证器扫描二维码，或手动输入设置密钥。') }}</p>
+              <img :src="totpSetup.image" :alt="t('两步验证设置二维码')" width="160" height="160">
+              <label>{{ t('设置密钥') }}<input :value="totpSetup.secret" readonly></label>
+              <div><button type="button" class="outline" @click="copy(totpSetup.secret, 'totp')">{{ copied === 'totp' ? t('已复制') : t('复制设置密钥') }}</button></div>
             </template>
-            <label>当前密码<input v-model="currentPassword" type="password" autocomplete="current-password" maxlength="256" required></label>
-            <label>验证器验证码<input v-model="currentCode" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label>
+            <label>{{ t('当前密码') }}<input v-model="currentPassword" type="password" autocomplete="current-password" maxlength="256" required></label>
+            <label>{{ t('验证器验证码') }}<input v-model="currentCode" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label>
           </template>
         </template>
         <template v-else-if="mode === 'password' && account">
-          <p class="muted">修改后，其他设备上的登录会退出。</p>
-          <label>当前密码<input v-model="currentPassword" type="password" autocomplete="current-password" maxlength="256" required></label>
-          <label>新密码<input v-model="newPassword" type="password" autocomplete="new-password" minlength="14" maxlength="256" required></label>
-          <label>确认新密码<input v-model="confirmNewPassword" type="password" autocomplete="new-password" minlength="14" maxlength="256" required></label>
-          <label v-if="account.totp">验证器验证码<input v-model="currentCode" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label>
+          <p class="muted">{{ t('修改后，其他设备上的登录会退出。') }}</p>
+          <label>{{ t('当前密码') }}<input v-model="currentPassword" type="password" autocomplete="current-password" maxlength="256" required></label>
+          <label>{{ t('新密码') }}<input v-model="newPassword" type="password" autocomplete="new-password" minlength="14" maxlength="256" required></label>
+          <label>{{ t('确认新密码') }}<input v-model="confirmNewPassword" type="password" autocomplete="new-password" minlength="14" maxlength="256" required></label>
+          <label v-if="account.totp">{{ t('验证器验证码') }}<input v-model="currentCode" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label>
         </template>
-        <p v-if="modalError" class="error" role="alert">{{ modalError }}</p>
+        <p v-if="modalError" class="error" role="alert">{{ feedbackText(modalError) }}</p>
       </fieldset>
       <div class="dialog-actions">
-        <button v-if="modalBusy && mode === 'artifact'" type="button" class="quiet" @click="uploadCancellation?.abort(new Error('上传已取消。'))">取消上传</button>
-        <button v-else type="button" class="quiet" :disabled="modalBusy" @click="close">{{ mode === 'value' || mode === 'public' ? '完成' : '关闭' }}</button>
+        <button v-if="modalBusy && mode === 'artifact'" type="button" class="quiet" @click="uploadCancellation?.abort(new Error('上传已取消。'))">{{ t('取消上传') }}</button>
+        <button v-else type="button" class="quiet" :disabled="modalBusy" @click="close">{{ mode === 'value' || mode === 'public' ? t('完成') : t('关闭') }}</button>
         <button v-if="mode !== 'value' && mode !== 'public' && (mode !== 'security' || account?.totp || totpSetup)" class="primary"
                 :class="{ danger: mode === 'revoke' || mode === 'revokeSigning' || mode === 'withdraw' || mode === 'deleteDraft' || mode === 'completeRotation' || mode === 'deleteProject' }" :disabled="modalBusy || (mode === 'withdraw' && !preview) ||
                   (projectConfirmationRequired && confirmProject !== selected?.slug) || (mode === 'revokeSigning' && (impactLoading || !signingImpact || confirmProject !== selected?.slug))">
-          {{ modalBusy ? '处理中…' : ({
+          {{ t(modalBusy ? '处理中…' : ({
             project: '创建项目', verification: '保存设置', tag: '创建草稿', artifact: '上传产物', publish: '确认发布', withdraw: '确认下架', notes: '保存说明', deleteDraft: '确认删除',
             deleteProject: '确认删除', archiveProject: '确认归档', restoreProject: '确认恢复',
             credential: '创建', credentialNote: '保存备注', rotate: '创建新 Key', completeRotation: '撤销旧 Key', revoke: '确认撤销', sign: '生成密钥对', revokeSigning: '确认撤销密钥', security: account?.totp ? '关闭两步验证' : '启用两步验证', password: '修改密码',
-          })[mode] }}
+          })[mode]) }}
         </button>
       </div>
     </form>

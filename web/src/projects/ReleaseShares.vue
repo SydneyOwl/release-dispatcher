@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { APIError, request } from '../api'
+import { t } from '../i18n'
 import { date } from '../format'
 import type { Page, Release } from './types'
 
@@ -110,67 +111,67 @@ onMounted(() => {
   <dialog ref="dialog" class="share-dialog" aria-labelledby="release-share-title"
           @close="emit('close')" @cancel="busy && $event.preventDefault()">
     <div class="dialog-head">
-      <h2 id="release-share-title">分享 {{ release.tag }}</h2>
-      <button type="button" class="quiet" aria-label="关闭" :disabled="busy" @click="dialog?.close()">×</button>
+      <h2 id="release-share-title">{{ t('分享 {tag}', { tag: release.tag }) }}</h2>
+      <button type="button" class="quiet" :aria-label="t('关闭')" :disabled="busy" @click="dialog?.close()">×</button>
     </div>
     <form v-if="canCreate" @submit.prevent="create">
       <fieldset class="dialog-form" :disabled="busy">
-        <p class="muted">收件人打开链接即可下载。版本下架后，分享链接会失效。</p>
-        <label>到期时间（可选，本地时间）
+        <p class="muted">{{ t('收件人打开链接即可下载。版本下架后，分享链接会失效。') }}</p>
+        <label>{{ t('到期时间（可选，本地时间）') }}
           <input v-model="expires" type="datetime-local">
-          <span class="muted">留空表示长期有效。</span>
+          <span class="muted">{{ t('留空表示长期有效。') }}</span>
         </label>
-        <label>提取码（可选）
+        <label>{{ t('提取码（可选）') }}
           <input v-model="code" type="password" autocomplete="new-password" pattern="[A-Za-z0-9]{6,32}"
-                 maxlength="32" placeholder="6–32 位英文字母或数字">
+                 maxlength="32" :placeholder="t('6–32 位英文字母或数字')">
         </label>
-        <div class="actions"><button class="primary" type="submit">生成分享链接</button></div>
+        <div class="actions"><button class="primary" type="submit">{{ t('生成分享链接') }}</button></div>
       </fieldset>
     </form>
-    <section class="share-list dialog-form" aria-label="分享链接记录">
+    <section class="share-list dialog-form" :aria-label="t('分享链接记录')">
       <div v-if="selected?.url" ref="linkPreview" class="share-link-preview">
-        <h3>分享链接</h3>
+        <h3>{{ t('分享链接') }}</h3>
         <div class="share-link-row">
-          <code ref="linkValue" class="share-link-value" tabindex="0" aria-label="分享链接">{{ selected.url }}</code>
+          <code ref="linkValue" class="share-link-value" tabindex="0" :aria-label="t('分享链接')">{{ selected.url }}</code>
           <button type="button" class="outline share-copy" @click="copyLink">
-            <span aria-live="polite">{{ copyState === 'copied' ? '已复制' : '复制链接' }}</span>
+            <span aria-live="polite">{{ copyState === 'copied' ? t('已复制') : t('复制链接') }}</span>
           </button>
         </div>
-        <p v-if="copyState === 'manual'" class="muted" role="status">已选中链接，可手动复制。</p>
-        <p v-if="selected.protected" class="muted">请将提取码单独发给收件人。</p>
+        <p v-if="copyState === 'manual'" class="muted" role="status">{{ t('已选中链接，可手动复制。') }}</p>
+        <p v-if="selected.protected" class="muted">{{ t('请将提取码单独发给收件人。') }}</p>
       </div>
       <div class="actions share-list-heading">
-        <h2>已有链接</h2>
-        <button type="button" class="quiet" :disabled="busy" @click="load(offset)">刷新</button>
+        <h2>{{ t('已有链接') }}</h2>
+        <button type="button" class="quiet" :disabled="busy" @click="load(offset)">{{ t('刷新') }}</button>
       </div>
-      <p v-if="error" class="error" role="alert">{{ error }}</p>
-      <p v-if="busy" class="muted" role="status">处理中…</p>
-      <p v-else-if="!error && !items.length" class="muted">还没有分享链接。</p>
+      <p v-if="error" class="error" role="alert">{{ t(error) }}</p>
+      <p v-if="busy" class="muted" role="status">{{ t('处理中…') }}</p>
+      <p v-else-if="!error && !items.length" class="muted">{{ t('还没有分享链接。') }}</p>
       <ul v-if="items.length" class="share-items">
         <li v-for="share in items" :key="share.id">
           <div class="share-item-meta">
             <div class="share-item-state">
-              <span class="status" :class="share.status === 'active' ? 'good' : 'closed'">{{ states[share.status] }}</span>
-              <span>{{ share.protected ? '有提取码' : '无需提取码' }}</span>
+              <span class="status" :class="share.status === 'active' ? 'good' : 'closed'">{{ t(states[share.status]) }}</span>
+              <span>{{ share.protected ? t('有提取码') : t('无需提取码') }}</span>
             </div>
             <div class="share-item-dates muted">
-              <span>创建于 {{ date(share.created) }}</span>
-              <span>{{ share.expires === null ? '长期有效' : `到期于 ${date(share.expires)}` }}</span>
+              <span>{{ t('创建于 {date}', { date: date(share.created) }) }}</span>
+              <span>{{ share.expires === null ? t('长期有效') : t('到期于 {date}', { date: date(share.expires) }) }}</span>
             </div>
           </div>
           <div v-if="revokeID === share.id" class="actions">
-            <button class="quiet" :disabled="busy" @click="revokeID = ''">取消</button>
-            <button class="primary danger" :disabled="busy" @click="revoke(share)">确认撤销</button>
+            <button class="quiet" :disabled="busy" @click="revokeID = ''">{{ t('取消') }}</button>
+            <button class="primary danger" :disabled="busy" @click="revoke(share)">{{ t('确认撤销') }}</button>
           </div>
           <div v-else-if="share.status === 'active' || (pausedByArchive && share.status === 'unavailable')" class="actions">
-            <button v-if="share.url" class="outline" :disabled="busy" @click="reveal(share)">查看链接</button>
-            <button class="outline text-danger" :disabled="busy" @click="revokeID = share.id">撤销</button>
+            <button v-if="share.url" class="outline" :disabled="busy" @click="reveal(share)">{{ t('查看链接') }}</button>
+            <button class="outline text-danger" :disabled="busy" @click="revokeID = share.id">{{ t('撤销') }}</button>
           </div>
         </li>
       </ul>
-      <nav v-if="offset || nextOffset !== null" class="actions" aria-label="分享记录分页">
-        <button v-if="offset" class="outline" :disabled="busy" @click="load(Math.max(0, offset - 50))">上一页</button>
-        <button v-if="nextOffset !== null" class="outline" :disabled="busy" @click="load(nextOffset)">下一页</button>
+      <nav v-if="offset || nextOffset !== null" class="actions" :aria-label="t('分享记录分页')">
+        <button v-if="offset" class="outline" :disabled="busy" @click="load(Math.max(0, offset - 50))">{{ t('上一页') }}</button>
+        <button v-if="nextOffset !== null" class="outline" :disabled="busy" @click="load(nextOffset)">{{ t('下一页') }}</button>
       </nav>
     </section>
   </dialog>

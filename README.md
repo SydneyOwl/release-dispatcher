@@ -1,75 +1,103 @@
 # Release Dispatcher
 
-Go 提供升级 API，Vue 提供管理后台。单个容器运行，GORM 管理 SQLite 数据，数据库和产物存放在 `/data`。Kindle Voyage 和 Android ARM64 各建一个项目，凭据和签名密钥按项目隔离。
+English · [简体中文](README_CN.md)
 
-## 部署
+Release Dispatcher is a self-hosted service for software releases and updates. Publish artifacts through the web console or GitHub Actions, deliver signed update manifests to devices, and share specific releases by link. It supports Android, Kindle Voyage, Windows, Linux, and macOS. The service runs in a single container, with the database and artifacts stored in `/data`. Each project has its own credentials and signing key.
 
-在本目录直接启动，浏览器打开 `http://localhost:8088`。
+- [Deployment and first-time setup](#deployment)
+- [Create a project and manage releases](#create-a-project)
+- [GitHub Actions](#github-actions)
+- [Device setup](#device-setup) and [API](#api)
+- [License](#license)
+
+## Screenshots
+
+The screenshots use demo data.
+
+![Project overview showing the current releases and signing status for Android and Kindle projects](docs/screenshots/project-overview-en.jpg)
+
+<details>
+<summary>Release history and GitHub Actions runs</summary>
+
+![Release history showing artifact verification results, release sources, and linked GitHub Actions runs](docs/screenshots/release-history-en.jpg)
+
+</details>
+
+<details>
+<summary>Project settings and GitHub Actions connection</summary>
+
+![Project settings showing verification, device setup, workflow connection, and upload configuration](docs/screenshots/project-settings-en.jpg)
+
+</details>
+
+## Deployment
+
+Run the following command from the repository root, then open `http://localhost:8088` in your browser.
 
 ```sh
 docker compose up -d
 ```
 
-如需固定镜像版本，修改 `compose.yml` 中 `image:` 的标签。
+To pin the image to a specific version, set the `image:` tag in `compose.yml`.
 
-默认端口只绑定部署主机的回环地址。首次启动时，服务会生成主密钥并存入持久卷的 `/data/master-key`，文件权限为 `0600`。重建容器时会复用该密钥。备份时请一起保留数据库、产物和主密钥，并使用支持 SQLite 的一致性快照或在停止写入后备份整个卷。已有数据库的主密钥缺失时，服务会停止启动，直到从备份恢复密钥。
+By default, the service port binds to the deployment host's loopback address. On first startup, the service generates a master key in the persistent volume at `/data/master-key` with permissions `0600`. New containers reuse that key. When creating a backup, keep the database, artifacts, and master key together. Take a consistent snapshot that supports SQLite or pause writes before backing up the entire volume. If an existing database is missing its master key, restore the key from backup before starting the service.
 
-### 通过 HTTPS 对外提供服务
+### Create the first administrator
 
-将本目录的 [`.env.example`](.env.example) 复制为 `.env`，把 `UPDATE_ORIGIN` 改成实际 HTTPS 地址，然后启动 Compose。将反向代理的 HTTPS 流量转发到 `127.0.0.1:8088`，保留 URL 路径和客户端 `Origin`，允许最长 5 分钟的上传和足够大的请求体。默认需允许 128 MiB。调高全局上传上限时，也要相应调整代理。浏览器和设备都使用配置的 HTTPS 地址，健康检查路径为 `/healthz`。
-
-| 环境变量 | 用途 |
-| --- | --- |
-| `UPDATE_ORIGIN` | 浏览器和设备对外使用的 HTTPS origin。默认是 `http://localhost:8088`。填写小写域名，省略路径和默认端口。 |
-| `UPDATE_TRUSTED_PROXY_CIDR` | 可选。仅填写直接连接服务的可信代理地址或最小网段，并让代理覆盖 `X-Real-IP`。留空时按直连地址限流。 |
-
-可用 `docker compose up -d --build` 从源码构建。项目、客户端、发布记录和账号设置通过后台管理，保存在数据卷中。
-
-### 使用 Snap 安装的 Docker
-
-如果容器启动时报 `exec /usr/local/bin/release-dispatcher: operation not permitted`，内核日志里同时出现 `profile="snap.docker.dockerd"` 和 `info="no new privs"`，这是 Docker Snap 已知的 AppArmor 限制。可以为此服务加载 Snap 专用覆盖文件。[Docker Snap 说明](https://github.com/canonical/docker-snap#usage)
-
-```sh
-docker compose -f compose.yml -f compose.snap.yml up -d dispatcher
-```
-
-这个覆盖文件省略了服务级的 `no-new-privileges`。容器仍以普通用户运行，保留默认 AppArmor 配置、只读根文件系统和 `cap_drop: ALL`。需要保留 `no-new-privileges` 时，可以用 Docker Engine 的 apt 安装方式和原始 Compose 文件部署。[Docker Engine 安装说明](https://docs.docker.com/engine/install/ubuntu/)
-
-### 首次创建管理员
-
-容器首次启动会在日志中输出 `Administrator setup code`。在部署主机的 Compose 目录查看日志，将最新的初始化码填到后台 **创建管理员** 页面，再设置用户名和密码。
+On first startup, the container prints an `Administrator setup code` in its logs. Check the logs from the Compose directory on the deployment host. Enter the latest code on the **Create administrator** page, then set your username and password.
 
 ```sh
 docker compose logs dispatcher
 ```
 
-初始化码有效期为 10 分钟。过期后可执行 `docker compose restart dispatcher`，容器启动时会打印新码并让旧码失效。创建管理员后会直接进入后台，后续启动会跳过初始化码生成。
+The setup code expires after 10 minutes. If it expires, run `docker compose restart dispatcher` to print a new code and invalidate the previous one. Creating the administrator takes you straight to the console. Once the account exists, later startups skip setup code generation.
 
-公开部署的管理员会话使用 HTTPS 安全 Cookie。开启两步验证时，请把 TOTP 密钥保存在受保护的验证器备份中。
+Public deployments protect administrator sessions with secure HTTPS cookies. If you enable two-factor authentication, keep the TOTP secret in a protected backup of your authenticator.
 
-### 修改密码和找回管理员
+### Serve through HTTPS
 
-登录后点顶栏的 **账号安全 → 修改密码**，输入当前密码和新密码（14–256 字节）。已开启两步验证时还需填写验证码。修改后当前登录保留，其他设备上的登录会退出。
+Copy [`.env.example`](.env.example) to `.env`, set `UPDATE_ORIGIN` to your public HTTPS origin, and start Compose. Configure your reverse proxy to forward HTTPS traffic to `127.0.0.1:8088` and preserve the URL path and client `Origin` header. Allow up to five minutes for uploads and set a request body limit of at least 128 MiB for the default configuration. If you raise the service's global upload limit, raise the proxy limit to match. Browsers and devices use the configured HTTPS origin. The health check endpoint is `/healthz`.
 
-忘记密码或丢失验证器时，在部署主机的 Compose 目录执行：
+| Environment variable | Purpose |
+| --- | --- |
+| `UPDATE_ORIGIN` | Public HTTPS origin for browsers and devices. The default is `http://localhost:8088`. Use a lowercase hostname and omit the path and default port. |
+| `UPDATE_TRUSTED_PROXY_CIDR` | Optional. Specify only the address or smallest subnet of the trusted proxy directly connected to the service. Configure the proxy to overwrite `X-Real-IP`. When empty, rate limiting uses the directly connected IP address. |
+
+Run `docker compose up -d --build` to build from source. Manage projects, clients, release history, and account settings in the web console. The data volume persists them.
+
+### Use Docker installed through Snap
+
+If a container fails to start with `exec /usr/local/bin/release-dispatcher: operation not permitted` and the kernel log contains both `profile="snap.docker.dockerd"` and `info="no new privs"`, load the Snap-specific Compose override. These messages indicate a known AppArmor restriction. [Docker Snap documentation](https://github.com/canonical/docker-snap#usage)
+
+```sh
+docker compose -f compose.yml -f compose.snap.yml up -d dispatcher
+```
+
+The override omits the service-level `no-new-privileges` setting. The container keeps its non-root user, default AppArmor profile, read-only root filesystem, and `cap_drop: ALL`. To keep `no-new-privileges`, install Docker Engine through apt and use the original Compose file. [Docker Engine installation instructions](https://docs.docker.com/engine/install/ubuntu/)
+
+### Change the password or recover the administrator account
+
+After signing in, select **Account security → Change password** in the top bar. Enter the current password and a new password of 14–256 bytes. If two-factor authentication is enabled, enter the verification code as well. The current session stays active and all other devices are signed out.
+
+If you forget the password or lose access to your authenticator, run the following command from the Compose directory on the deployment host.
 
 ```sh
 docker compose exec dispatcher release-dispatcher reset-admin
 ```
 
-命令会删除管理员账号及其两步验证设置，退出所有登录，并输出新的初始化码。服务无需重启。在 10 分钟内打开后台，用该初始化码重新创建管理员即可。项目、凭据、签名密钥和发布记录不受影响。
+The command removes the administrator account and its two-factor authentication settings, signs out all sessions, and prints a new setup code. Within 10 minutes, open the console and use the code to create the administrator account again. The service can stay running. The data volume retains projects, credentials, signing keys, and release history.
 
-### 备份和恢复
+### Back up and restore
 
-服务运行时即可备份，备份期间的发版和下载不受影响。在部署主机的 Compose 目录执行：
+The service can create a backup while releases and downloads continue. Run the following command from the Compose directory on the deployment host.
 
 ```sh
 docker compose exec -T dispatcher release-dispatcher backup > rd-backup.tar
 ```
 
-备份包含数据库的一致性快照、主密钥和快照引用的全部产物。主密钥可以解开签名私钥和 GitHub Token，请把备份文件存放在受保护的位置。`-T` 不可省略，否则终端会破坏二进制输出。备份时缺失的产物会在标准错误中给出警告。
+The backup contains a consistent database snapshot, the master key, and every artifact referenced by the snapshot. The master key can decrypt signing private keys and GitHub tokens, so keep the backup in a protected location. Keep `-T` to preserve the binary output. The command reports missing artifacts on standard error.
 
-恢复会覆盖数据卷中的全部现有数据：
+The restore commands overwrite the contents of the data volume.
 
 ```sh
 docker compose stop dispatcher
@@ -77,139 +105,140 @@ docker compose run --rm -T --no-deps --entrypoint sh dispatcher -c 'rm -rf /data
 docker compose start dispatcher
 ```
 
-### 清理未引用的产物文件
+### Clean up unreferenced artifacts
 
-删除或替换草稿时，服务会自动删除不再被任何版本引用的产物文件。早期版本不会自动清理，升级后可以执行一次：
+When you delete or replace a draft, the service automatically removes artifact files once no release references them. If you upgraded from a version without automatic cleanup, run the following command once.
 
 ```sh
 docker compose exec dispatcher release-dispatcher gc-artifacts
 ```
 
-命令会删除没有版本引用的产物文件，以及 24 小时前中断上传留下的临时文件，并输出释放的空间。服务无需停止。
+The command removes files with no version references and temporary files left by uploads interrupted more than 24 hours ago. It prints how much space it freed. The service can stay running.
 
-## 在后台建立项目
+## Create a project
 
-1. 登录后点 **新建项目**，先选平台，再选架构。所有项目均可在创建时上传 Lua 校验脚本。Android 和 Kindle Voyage 还可按需启用内置校验。
-2. 在 **签名公钥** 生成项目密钥对。签名私钥由服务加密保存。接入自动更新的客户端在构建时嵌入 **原始公钥（Base64）**，用于验证更新清单。
-3. 在 **客户端** 为每台设备签发 Client Key。在 **Actions API Key** 为每个工作流签发独立的上传凭据。凭据仅在创建时显示一次。
-4. 手动发版时，先在 **版本发布** 新建草稿，再在草稿详情上传产物、检查并确认发布。Kindle 和桌面项目由 Tag 自动计算构建号。Android 的 Tag 去掉前缀 `v` 后须与 APK 的 `versionName` 一致，构建号须与 APK 的 `versionCode` 一致。
+1. Sign in and select **New project**. Choose a platform and architecture. You can upload a Lua verification script for any project during setup. Android and Kindle Voyage projects can also use built-in verification.
+2. Open **Public signing key** and generate a key pair. The service encrypts the private signing key before storing it. Clients with automatic updates embed the raw public key in Base64 at build time to verify update manifests.
+3. In **Clients**, issue a Client Key for each device. In **Actions API Key**, create a separate upload credential for each workflow. The console shows a credential only once when you create it.
+4. To publish manually, create a draft in **Releases**. Open the draft, upload the artifact, review it, and confirm publication. Kindle and desktop projects derive the build number from the tag. For Android, the tag without the `v` prefix must match the APK's `versionName`, and the build number must match its `versionCode`.
 
-| 平台 | 架构 | 产物 |
+| Platform | Architecture | Artifact |
 | --- | --- | --- |
-| Windows | x64、ARM64 | 任意单个文件 |
-| Linux | x64、ARM64 | 任意单个文件 |
-| macOS | x64、ARM64 | 任意单个文件 |
-| Android | ARM64、ARMv7、x64、x86 | APK |
-| Kindle Voyage | ARMv7 | 静态 ELF |
+| Windows | x64, ARM64 | Any single file |
+| Linux | x64, ARM64 | Any single file |
+| macOS | x64, ARM64 | Any single file |
+| Android | ARM64, ARMv7, x64, x86 | APK |
+| Kindle Voyage | ARMv7 | Static ELF |
 
-所有项目的网页和 CI 上传共用 **全局设置 → 产物上传** 的单文件上限，默认 128 MiB。
+Web and CI uploads for all projects share the single-file limit under **Global settings → Artifact uploads**. The default is 128 MiB.
 
-桌面产物可从版本页或分享链接下载，下载时沿用上传的文件名。已发布版本的产物固定。仍在架的 Tag 以完全相同的产物从 Actions 重试时返回已有发布。
+Desktop artifacts keep their original filenames when downloaded from the release page or a share link. A published release keeps its artifact. If Actions retries an available tag with the exact same artifact, the service returns the existing release.
 
-### 项目总览和版本管理
+### Project overview and release management
 
-**项目总览**显示设备当前可获取的更新、最近发布时间和待处理草稿。**版本发布**支持按 Tag 或构建号搜索，并按状态、来源筛选。可以从列表直接校验和下载产物。详情页还提供链接和产物摘要。后台校验和下载需要管理员登录。
+**Project overview** shows the update devices can currently get, the latest publication time, and pending drafts. In **Releases**, search by tag or build number and filter by status or source. Verify or download artifacts directly from the list. Release details also show links and artifact digests. Verification and downloads in the console require an administrator session.
 
-发布记录和版本详情显示该产物的上次下载时间，涵盖后台、设备和分享链接的下载。时间从启用此功能后开始记录。
+Release history and release details show when an artifact was last downloaded via the console, a device, or a share link. Tracking starts when this feature is enabled.
 
-在版本详情的 **产物分析** 可以按需比较当前产物和同项目上一个已发布构建，也可以从下拉框选择有产物的其他基准 Tag。APK 和 ZIP 按条目比较压缩体积，ELF 按文件中的段体积比较。APK 还可查看包名、版本、SDK、ABI、签名验证结果和证书指纹。展开权限区可查看每项权限的新增、移除或保留状态。
+Open **Artifact analysis** in release details to compare the current artifact with the previous published build in the same project, or choose another tag with an artifact as the baseline. APK and ZIP comparisons show compressed sizes by entry. ELF comparisons show sizes by section. APK analysis also shows the package name, versions, SDK, ABI, signature verification result, and certificate fingerprint. Expand the permissions section to see added, removed, and unchanged permissions.
 
-草稿支持编辑说明、替换产物和删除。删除草稿会移除记录和产物关联，允许重新使用该 Tag 和构建号。**项目设置**提供项目名称和校验编辑，以及 GitHub Actions 和设备配置模板。
+You can edit draft notes, replace artifacts, and delete drafts. Deleting a draft removes its record and artifact association so you can reuse the tag and build number. **Project settings** lets you edit the project name and verification options and provides GitHub Actions and device configuration templates.
 
-在 **项目设置 → 项目管理**，从未发布过版本的项目可以删除。输入项目标识确认后，项目设置、凭据和草稿会被移除，操作记录会保留。有过发布的项目可归档，全部版本已下架时也适用。
+In **Project settings → Project management**, you can delete a project that has never published a release. Enter the project ID to confirm. Deletion removes the settings, credentials, and drafts and retains the activity log. Once a project has published a release, you can archive it, including when all its releases have been withdrawn.
 
-归档会暂停发版、设备更新和分享下载。管理员仍可查看发布历史和下载产物。在 **项目总览** 切换到 **已归档**，打开项目设置即可恢复。恢复后，设备可继续获取在架版本，仍有效的分享链接也会恢复下载。
+Archiving pauses releases, device updates, and share downloads. Administrators can still view release history and download artifacts. To restore a project, select **Archived** in **Project overview** and open its settings. Devices can then receive available releases, and downloads resume on share links that are still valid.
 
-### 分享发布产物
+### Share release artifacts
 
-在 **版本发布** 的在架版本旁点 **分享**，可选填到期时间和提取码，再生成链接。收件人打开链接即可下载，无需后台账号或设备 Client Key。设置提取码后，收件人须输入对应的 6–32 位英文字母或数字。
+Select **Share** next to an available release in **Releases**. Optionally enter an expiration time and an access code, then generate the link. Recipients can download using the link alone. If you set an access code, recipients must enter the 6–32 characters you chose, using ASCII letters or digits.
 
-一个版本可以生成多个链接。在同一弹窗查看、复制或撤销指定链接。到期、撤销或版本下架后，链接停止提供新的下载。创建和撤销会写入操作记录。
+You can create multiple links for one release. Use the same dialog to view, copy, or revoke individual links. Links stop serving new downloads when they expire, are revoked, or their release is withdrawn. Creating or revoking a link adds an entry to the activity log.
 
-### 产物校验
+### Artifact verification
 
-Android 和 Kindle Voyage 的内置校验开关在 **项目设置 → 编辑设置**。新项目默认关闭，已有项目沿用原设置。
+You can enable built-in verification for Android and Kindle Voyage under **Project settings → Edit settings**. It defaults to off for new projects. Existing projects keep their current settings.
 
-- 开启 Kindle 校验时，服务检查产物是否为静态 32 位 ARM ELF，以及内置版本和公钥是否与项目匹配。
-- 开启 Android 校验时，需在项目中填写包名和 APK 签名证书的 SHA-256 指纹。可用 `apksigner verify --print-certs <现有已签名 APK>` 查看证书指纹。服务会检查 APK 的包名、项目要求的 ABI、版本、构建号和签名。
-所有项目都可以在 **新建项目** 或 **项目设置 → 项目和校验 → 编辑设置** 上传一个 UTF-8 Lua 文件。上传脚本时先检查语法，之后上传产物和手动校验时会执行脚本。内置校验与脚本同时开启时，两项都须通过。桌面项目的校验规则由脚本决定。RD 在接收产物时流式计算 SHA-256 和 MD5。签名更新清单使用 SHA-256。
+- Kindle verification checks that the artifact is a static 32-bit ARM ELF and that its embedded version and public key match the project.
+- Android verification requires the package name and the SHA-256 fingerprint of the APK signing certificate. Run `apksigner verify --print-certs <signed-apk>` to find the fingerprint. The service checks the APK's package name, project ABI, version, build number, and signature.
 
-替换脚本、开启内置校验或更改 APK 包名与证书后，已有草稿须手动重新校验或上传。手动校验会重新计算文件摘要，通过后会补齐旧产物的 MD5。Android 和 Kindle 在未配置脚本时也可单独手动执行内置校验。手动校验 Android 需要包名和证书指纹。
+Upload a UTF-8 Lua file for any project in **New project** or **Project settings → Project and verification → Edit settings**. The service checks the script's syntax on upload and runs the script during artifact uploads and manual verification. When both built-in verification and a script are enabled, the artifact must pass both. Desktop projects use the verification rules in their script. Release Dispatcher computes SHA-256 and MD5 while receiving the artifact. Signed update manifests use SHA-256.
 
-#### Lua 脚本接口
+If you replace the script, enable built-in verification, or change the APK package name or certificate, manually verify or upload existing drafts again. Manual verification recomputes the file digests and fills in missing MD5 values on older artifacts after they pass. Android and Kindle projects can run built-in verification manually with no script configured. Manual Android verification requires the package name and certificate fingerprint.
 
-脚本以 `return true` 通过校验，或用 `return false, "原因"` 拒绝产物。未返回布尔值、执行报错和超限都会阻止发布。
+#### Lua script API
 
-| 接口 | 内容 |
+Return `true` to pass verification or `return false, "reason"` to reject the artifact. An execution error, a limit violation, or a return value other than a boolean blocks publication.
+
+| API | Description |
 | --- | --- |
-| `artifact.name`、`artifact.size`、`artifact.sha256`、`artifact.md5` | 文件名、字节数，以及整个上传文件的 SHA-256 和 MD5。ZIP 的摘要对应整个压缩包。 |
-| `artifact.project`、`artifact.target`、`artifact.platform`、`artifact.arch` | 项目标识、发布目标、平台和架构 |
-| `artifact.tag`、`artifact.build` | 版本 Tag 和构建号 |
-| `artifact.read_chunk_bytes`、`artifact.read_budget_bytes` | 本次校验的单次和累计读取上限，以字节计 |
-| `artifact.read(offset, count)` | 从零基偏移读取字节，读到文件末尾时可返回更短的字符串 |
-| `artifact.zip_has(path)`、`artifact.zip_read(path)` | 按名称检查或读取 ZIP 中的文件项，读取失败时返回 `nil, 原因` |
+| `artifact.name`, `artifact.size`, `artifact.sha256`, `artifact.md5` | Filename, size in bytes, and SHA-256 and MD5 digests of the uploaded file. For a ZIP, the digests are for the entire archive. |
+| `artifact.project`, `artifact.target`, `artifact.platform`, `artifact.arch` | Project ID, release target, platform, and architecture |
+| `artifact.tag`, `artifact.build` | Version tag and build number |
+| `artifact.read_chunk_bytes`, `artifact.read_budget_bytes` | Per-read and total read limits for this verification, in bytes |
+| `artifact.read(offset, count)` | Read bytes from a zero-based offset. A read at the end of the file may return a shorter string. |
+| `artifact.zip_has(path)`, `artifact.zip_read(path)` | Check for or read a ZIP entry by name. On read failure, the script receives `nil, reason`. |
 
 ```lua
 if not artifact.zip_has("manifest.json") then
-  return false, "ZIP 缺少 manifest.json"
+  return false, "ZIP is missing manifest.json"
 end
 return true
 ```
 
-脚本由 Linux 上的独立 Lua 进程执行，可用基础函数以及 `string`、`table`、`math`。宿主只传入当前产物的只读句柄与元数据，不开放文件系统、命令、网络或模块加载接口。默认脚本上限为 32 KiB，执行上限为 4 秒，单次读取上限为 64 KiB，每轮合计可读取 8 MiB。
+Scripts run in a separate Lua process on Linux with the base functions and the `string`, `table`, and `math` libraries. The host passes a read-only handle to the current artifact and its metadata. Filesystem access, commands, networking, and module loading are disabled. The default limits are 32 KiB for the script, four seconds for execution, 64 KiB per read, and 8 MiB read in total per verification.
 
-### 全局设置
+### Global settings
 
-管理员可在侧栏 **全局设置** 修改 Lua 运行时间、脚本文件上限、单次和累计读取量、子进程虚拟地址空间余量、ZIP 条目数和产物上传上限。设置保存在 RD 数据库中。网页上传、CI 上传及手动校验会在开始时读取一份设置，保存后从下一次操作起生效。已经校验通过的草稿可以继续发布。
+In the sidebar, open **Global settings** to change limits for Lua runtime, script file size, each read and total bytes read, virtual address space headroom for the Lua process, ZIP entry count, and artifact upload size. Release Dispatcher keeps these settings in its database. Web uploads, CI uploads, and manual verification read the settings at the start of each operation. After you save a change, it applies to the next operation. Previously verified drafts remain eligible for publication.
 
-单次读取上限同时适用于原始字节读取和 ZIP 条目解压。降低脚本文件上限后，超过新上限的已有脚本也需要缩小才能再次执行。
+The per-read limit applies to raw bytes and decompressed ZIP entries. If you lower the script file size limit, reduce the size of any existing script that exceeds it before it can run again.
 
-### 设备凭据和 Actions Key 轮换
+### Device credentials and Actions key rotation
 
-**客户端**显示凭据的用途、创建和撤销时间，以及最近一次成功检查更新的时间。服务返回无可用更新也算一次成功检查，每个凭据的记录最多每分钟更新一次。创建 Kindle 设备凭据后，可直接复制包含该凭据的 `calendar.conf` 更新配置。
+**Clients** shows the purpose, creation time, revocation time, and most recent successful update check for each credential. A response with no available update still counts as a successful check. The service updates each credential's record at most once per minute. When you create a Kindle credential, you can copy a `calendar.conf` update configuration that includes it.
 
-在 **Actions API Key** 对旧 Key 选择 **轮换**，创建并复制新 Key，更新工作流的 Secret。使用新 Key 成功上传后，刷新列表，从新 Key 的记录点击 **撤销旧 Key**。全新发布或服务接受的相同产物重试都算成功。Key 明文只在创建成功时显示一次。
+In **Actions API Key**, select **Rotate** on the old key, then create and copy the new key and update the workflow secret. After a successful upload with the new key, refresh the list and select **Revoke old key** on the new key's entry. A new release or a retry with an identical artifact accepted by the service both count as successful uploads. The console reveals the new key only when you create it.
 
-已撤销的设备凭据和 Actions API Key 可点击 **删除**，从凭据列表隐藏。操作记录和 Key 轮换历史会保留。
+You can select **Delete** to hide revoked device credentials and Actions API keys from the credential list. The service retains the activity log and key rotation history.
 
-### 撤销签名密钥
+### Revoke a signing key
 
-**签名公钥**显示当前 Ed25519 公钥的 SHA-256 指纹和生成时间，也可以查看撤销历史。在此页点击 **撤销签名密钥**，查看会被下架的版本，再输入项目标识确认。确认后，服务会停用当前密钥对并下架该项目的所有在架版本。已启用产物校验的项目需要重新上传草稿产物才能发布。
+**Public signing key** shows the active Ed25519 public key's SHA-256 fingerprint and creation time, along with its revocation history. Select **Revoke signing key**, review the releases that will be withdrawn, and enter the project ID to confirm. The service disables the current key pair and withdraws all available releases for that project. If artifact verification is enabled, upload draft artifacts again before publishing them.
 
-要恢复更新，生成新密钥对，用新公钥重新构建客户端并手动安装到设备，再发布后续版本。旧客户端仍信任内置的旧公钥，服务端撤销无法改变已经安装的客户端。
+To resume updates, generate a new key pair, rebuild clients with the new public key, and manually install them on the devices before publishing new releases. Clients that are already installed continue to trust the old embedded public key.
 
-## 下架版本
+## Withdraw a release
 
-在 **版本发布** 选中对应 Tag，点击 **立即下架**，查看下架后设备可检查到的版本，填写可选的原因并确认。确认后，新的更新检查会返回构建号最高的仍在架版本。所有版本均下架时，检查返回 204。设备请求下载已下架的产物会收到 404。管理员仍可在后台查看发布记录并下载产物排查问题。
+Select the relevant tag in **Releases** and click **Withdraw now**. Review the release that devices will see after withdrawal, enter an optional reason, and confirm. New update checks return the available release with the highest build number. If all releases have been withdrawn, update checks return HTTP 204. Device requests for withdrawn artifacts return HTTP 404. Administrators can still view release history and download artifacts to troubleshoot.
 
-已下架的 Tag 和构建号保留，GitHub Actions 重跑同一 Tag 会返回 409。已安装该版本的设备需要发布更高构建号才能继续更新。已经开始的传输和设备本地已有的产物仍由设备处理。
+The service reserves the withdrawn tag and build number. Rerunning GitHub Actions for that tag returns HTTP 409. To update devices already using the withdrawn release, publish a higher build number. Devices handle transfers that already started and any artifacts they downloaded earlier.
 
-## 操作记录
+## Activity log
 
-侧栏的 **操作记录** 可以按项目标识、操作和日期筛选。页面列出操作时间、对象、来源、操作者和结果。Actions 发版使用上传凭据的名称和 ID 标识操作者。记录包括发版、产物校验拒绝、下架、凭据轮换和撤销、签名密钥变更及项目设置修改。记录不保存凭据明文或私钥。
+Open **Activity log** in the sidebar to filter by project ID, action, or date. The list shows the timestamp, target, source, actor, and result. For Actions releases, the upload credential's name and ID identify the actor. Activity covers publications, verification failures, withdrawals, credential rotation and revocation, signing key changes, and project settings changes. Plaintext credentials and private keys are excluded from the log.
 
-使用时间和操作记录从启用此功能时开始收集。之前生成但仍生效的签名密钥可以查看当前指纹，生成时间可能显示为暂无记录。
+Usage tracking and the activity log begin collecting data when enabled. Older credentials or keys that are still active may show no timestamp for their first use or creation. Their current fingerprints remain visible where applicable.
 
 ## GitHub Actions
 
-### 在 RD 查看构建状态
+### View build status in Release Dispatcher
 
-打开 **项目设置 → GitHub Actions 构建状态**，填入 GitHub 仓库（`owner/repo`）和 Workflow 文件名或编号。可填写发布 Tag 前缀，按 push 运行的引用名筛选。留空时显示该 Workflow 的近期运行。公开仓库可匿名读取。私有仓库使用仅授予目标仓库 `Actions: Read` 的细粒度 GitHub Token，RD 在服务端加密保存。
+In **Project settings → GitHub Actions build status**, enter the GitHub repository (`owner/repo`) and the workflow filename or ID. Optionally enter a release tag prefix to filter push runs by ref name. Leave the prefix blank to see recent runs of that workflow. Public repositories can be read anonymously. For a private repository, provide a fine-grained GitHub token with only `Actions: Read` access to that repository. Release Dispatcher encrypts the token before storing it.
 
-| 项目 | Workflow | 发布 Tag 前缀 |
+| Project | Workflow | Release tag prefix |
 | --- | --- | --- |
 | Kindle Voyage | `release-kv-app.yml` | `kv-app-v` |
 | Android | `android-release.yml` | `android-v` |
 
-发布记录的 **来源** 列可展开对应的 GitHub Actions 运行和提交，版本详情也可展开查看。RD 按上传脚本记录的仓库、运行 ID 和重跑次数关联产物。尚无对应发布的近期运行集中在发布记录底部的折叠区，运行中的任务约每 30 秒刷新。较早且未记录运行信息的版本仍显示原发布来源。
+Expand the **Source** column in release history or open release details to see the GitHub Actions run and commit. Release Dispatcher links uploads to runs using the repository, run ID, and attempt number recorded by the upload action. Recent runs with no matching release appear in a collapsible section at the bottom of release history. Active runs refresh about every 30 seconds. Older releases that lack run metadata still show their original source.
 
-### 升级服务镜像
+### Publish or upgrade the service image
 
-推送 `release-dispatcher-vMAJOR.MINOR.PATCH` 会构建并发布 `linux/amd64` 和 `linux/arm64` 镜像到 Docker Hub 的 `sydneymrcat/release-dispatcher`，同时添加对应版本和 `latest`。预发布 Tag（例如 `release-dispatcher-v1.2.3-rc.1`）只发布其版本标签。也可以手动运行 **build-release-dispatcher** 并指定镜像标签。在新仓库的 **Settings → Secrets and variables → Actions → Repository secrets** 配置 `DOCKERHUB_USERNAME`（Docker Hub 用户名）和 `DOCKERHUB_TOKEN`（有 Read & Write 权限的 Docker Hub 个人访问令牌，账号需要能推送到 `sydneymrcat/release-dispatcher`）。
+Push `release-dispatcher-vMAJOR.MINOR.PATCH` to build and publish `linux/amd64` and `linux/arm64` images to `sydneymrcat/release-dispatcher` on Docker Hub. Stable releases get the corresponding version tag and `latest`. A prerelease tag such as `release-dispatcher-v1.2.3-rc.1` publishes only that version tag. You can also run **build-release-dispatcher** manually with an image tag. Under **Settings → Secrets and variables → Actions → Repository secrets** in the new repository, set `DOCKERHUB_USERNAME` to your Docker Hub username and `DOCKERHUB_TOKEN` to a personal access token with Read & Write access. The account needs permission to push to `sydneymrcat/release-dispatcher`.
 
-### 在其他仓库使用上传 Action
+### Use the upload action in another repository
 
-把产物构建好后，在同一个作业中调用本项目的上传 Action。
+After building the artifact, call this project's upload action from the same job.
 
 ```yaml
 - name: Publish to Release Dispatcher
@@ -222,48 +251,52 @@ return true
     artifact: dist/app.zip
 ```
 
-`origin` 填 Release Dispatcher 的 HTTPS origin，`project` 填项目标识，`upload_key` 使用项目后台签发的 Actions API Key。`tag` 使用 `vMAJOR.MINOR.PATCH`。`artifact` 支持绝对路径或相对调用方 GitHub 工作区的路径。Android APK 还需传 `build`，其值必须与 APK 的 `versionCode` 一致。
+Set `origin` to your Release Dispatcher HTTPS origin and `project` to the project ID. Use an Actions API key issued in the project console as `upload_key`. Use the `vMAJOR.MINOR.PATCH` format for `tag`. Set `artifact` to an absolute path or a path relative to the calling GitHub workspace. Android APKs also need `build`, which must match the APK's `versionCode`.
 
-先推送本项目到 GitHub，并发布包含 `action.yml` 的 `v1` 标签，再推送或运行引用该标签的客户端工作流。如果本项目使用私有仓库，需在 **Settings → Actions → General → Access** 授权调用方仓库访问，并确认调用方的 Actions 策略允许使用此 Action。`v1` 用于 Action，构建服务镜像时使用 `release-dispatcher-vMAJOR.MINOR.PATCH`。
+Push this project to GitHub and publish a `v1` tag containing `action.yml` before pushing or running the client workflow that references it. If this project is private, grant the calling repository access under **Settings → Actions → General → Access** and check that the caller's Actions policy permits this action. Use `v1` for the action and `release-dispatcher-vMAJOR.MINOR.PATCH` to build the service image.
 
-### Kindle 和 Android 产物
+### Kindle and Android artifacts
 
-Owl Assistant 的 Kindle 和 Android 工作流在客户端源码所在仓库构建产物并上传到本服务。下表配置在 `owl-assistant` 仓库。
+Owl Assistant's Kindle and Android workflows build artifacts in the repository containing the client source and upload them to this service. Set the following variables and secrets in the `owl-assistant` repository.
 
-| 位置 | 名称 | 内容 |
+| Location | Name | Value |
 | --- | --- | --- |
-| Variables | `UPDATE_ORIGIN` | 升级服务 HTTPS origin |
-| Variables | `KINDLE_UPDATE_PROJECT` | Kindle 项目标识 |
-| Variables | `KINDLE_UPDATE_PUBLIC_KEY` | Kindle 项目的原始公钥（Base64） |
-| Variables | `ANDROID_UPDATE_PROJECT` | Android 项目标识 |
-| Variables | `ANDROID_UPDATE_PUBLIC_KEY` | Android 项目的原始公钥（Base64） |
-| Secrets | `KINDLE_UPDATE_UPLOAD_KEY` | Kindle 项目的 Actions API Key |
-| Secrets | `ANDROID_UPDATE_UPLOAD_KEY` | Android 项目的 Actions API Key |
+| Variables | `UPDATE_ORIGIN` | Update service HTTPS origin |
+| Variables | `KINDLE_UPDATE_PROJECT` | Kindle project ID |
+| Variables | `KINDLE_UPDATE_PUBLIC_KEY` | Raw Kindle public key in Base64 |
+| Variables | `ANDROID_UPDATE_PROJECT` | Android project ID |
+| Variables | `ANDROID_UPDATE_PUBLIC_KEY` | Raw Android public key in Base64 |
+| Secrets | `KINDLE_UPDATE_UPLOAD_KEY` | Kindle project's Actions API key |
+| Secrets | `ANDROID_UPDATE_UPLOAD_KEY` | Android project's Actions API key |
 
-推送 `kv-app-vMAJOR.MINOR.PATCH` 或 `android-vMAJOR.MINOR.PATCH` 发版。Android 继续使用[现有的 APK 签名配置](https://github.com/SydneyOwl/owl-assistant/blob/master/docs/android-release.md)，工作流运行编号继续用作 `versionCode`。
+Push `kv-app-vMAJOR.MINOR.PATCH` or `android-vMAJOR.MINOR.PATCH` to publish. Android continues to use the existing APK signing configuration and uses the workflow run number as `versionCode`. [APK signing instructions](https://github.com/SydneyOwl/owl-assistant/blob/master/docs/android-release.md)
 
-## 设备设置
+## Device setup
 
-Kindle 的 `calendar.conf` 中，`url` 和 `client_key` 对应 Calendar，`update_url`、`update_project` 和 `update_client_key` 对应更新中心。详见 [kv-app 文档](https://github.com/SydneyOwl/owl-assistant/blob/master/backend_services/kindle-calendar/kindle/kv-app/README.md)。
+In Kindle's `calendar.conf`, `url` and `client_key` are for Calendar. Set `update_url`, `update_project`, and `update_client_key` for Release Dispatcher. [kv-app documentation](https://github.com/SydneyOwl/owl-assistant/blob/master/backend_services/kindle-calendar/kindle/kv-app/README.md)
 
-在 Android 启动页点齿轮，保存升级项目签发的设备 Client Key。进入应用后打开 **设置 → 应用更新**，在弹窗中检查更新，再点 **下载并安装**。首次安装时，系统可能要求允许 OwlAssistant 安装应用，授权后返回弹窗点 **安装更新**。
+On the Android startup screen, tap the gear icon and save the device Client Key issued for the update project. After entering the app, open **Settings → App updates**, check for an update, and tap **Download and install**. Android may ask you to allow OwlAssistant to install apps. If prompted, grant the permission, then return to the dialog and tap **Install update**.
 
-## 接口
+## API
 
-设备使用 `Authorization: Bearer <Client Key>`。
+Devices authenticate with `Authorization: Bearer <Client Key>`.
 
-- `GET /api/v1/projects/{project}/latest` 返回 Base64 编码的签名清单和 Ed25519 签名。项目没有在架版本时返回 204。
-- `GET /api/v1/projects/{project}/releases/{build}/artifact` 下载指定在架构建的产物。
+- `GET /api/v1/projects/{project}/latest` returns the Base64-encoded signed manifest and Ed25519 signature. If no releases are available, it returns HTTP 204.
+- `GET /api/v1/projects/{project}/releases/{build}/artifact` downloads the artifact for an available build.
 
-Actions 使用 `Authorization: Bearer <API Key>` 和 `Content-Type: application/octet-stream`，向 `POST /api/v1/projects/{project}/releases/{tag}` 上传产物并发布。Android 请求另传 `X-Release-Build`。可用 `X-Artifact-Filename` 提供百分号编码的 UTF-8 文件名。Owl Assistant 的两个工作流使用本项目的发布 Action。
+Actions use `Authorization: Bearer <API Key>` and `Content-Type: application/octet-stream` to upload an artifact and publish it with `POST /api/v1/projects/{project}/releases/{tag}`. Android requests also include `X-Release-Build`. You can supply a percent-encoded UTF-8 filename with `X-Artifact-Filename`. Both Owl Assistant workflows use this project's publishing action.
 
-后台下架接口为 `POST /api/admin/projects/{project}/releases/{tag}/withdraw`，需要管理员会话及同源 `Origin`。重复请求返回同一条下架记录。
+Use `POST /api/admin/projects/{project}/releases/{tag}/withdraw` to withdraw a release. It requires an administrator session and a same-origin `Origin` header. Repeated requests return the same withdrawal record.
 
-## 项目结构
+## Project layout
 
-- `cmd/release-dispatcher` 放置服务入口、部署配置和启动流程。
-- `internal/httpapi` 放置路由、认证、项目与版本接口及产物校验。
-- `internal/store` 放置 GORM 模型、查询和事务。
-- `web` 放置 Vue 管理后台。
+- `cmd/release-dispatcher` contains the service entry point, deployment configuration, and startup flow.
+- `internal/httpapi` contains routes, authentication, project and release endpoints, and artifact verification.
+- `internal/store` contains GORM models, queries, and transactions.
+- `web` contains the Vue web console.
 
-本地构建服务可在本目录运行 `go build ./cmd/release-dispatcher`。
+To build the service locally, run `go build ./cmd/release-dispatcher` from the repository root.
+
+## License
+
+This project uses The Unlicense. The software is provided as is. See [LICENSE](LICENSE) for the warranty disclaimer and limitation of liability.

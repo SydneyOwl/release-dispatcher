@@ -41,6 +41,15 @@ main {
   border-radius: 16px;
   background: var(--paper);
 }
+.language-switch {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-bottom: 12px;
+  font-size: .875rem;
+}
+.language-switch a { color: var(--accent); }
+.language-switch a[aria-current] { font-weight: 650; }
 header p { margin: 0 0 8px; color: var(--muted); font-size: .875rem; }
 h1 { margin: 0; font-size: 1.55rem; overflow-wrap: anywhere; }
 h1 span { color: var(--accent); white-space: nowrap; }

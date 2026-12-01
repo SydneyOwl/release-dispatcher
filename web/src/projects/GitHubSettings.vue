@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { t } from '../i18n'
 import { APIError, request } from '../api'
 
 interface Binding {
@@ -69,35 +70,35 @@ onMounted(load)
 <template>
   <section class="panel settings-panel">
     <div class="content-heading">
-      <div><h2>GitHub Actions 构建状态</h2><p class="muted">绑定后可在版本发布页查看最近的 Workflow 运行。</p></div>
-      <span v-if="binding" class="status" :class="binding.configured ? 'good' : 'closed'">{{ binding.configured ? '已绑定' : '未绑定' }}</span>
+      <div><h2>{{ t('GitHub Actions 构建状态') }}</h2><p class="muted">{{ t('绑定后可在版本发布页查看最近的 Workflow 运行。') }}</p></div>
+      <span v-if="binding" class="status" :class="binding.configured ? 'good' : 'closed'">{{ binding.configured ? t('已绑定') : t('未绑定') }}</span>
     </div>
     <form v-if="binding" @submit.prevent="save">
       <fieldset class="github-fields" :disabled="busy">
-        <label>GitHub 仓库<input v-model="repository" placeholder="owner/repo" maxlength="140" spellcheck="false" required></label>
-        <label>Workflow<input v-model="workflow" placeholder="release.yml 或 Workflow 编号" maxlength="132" spellcheck="false" required></label>
-        <label>发布 Tag 前缀（可选）<input v-model="tagPrefix" placeholder="例如 kv-app-v" maxlength="80" spellcheck="false"></label>
-        <label>GitHub Token（公开仓库可留空）
+        <label>{{ t('GitHub 仓库') }}<input v-model="repository" placeholder="owner/repo" maxlength="140" spellcheck="false" required></label>
+        <label>Workflow<input v-model="workflow" :placeholder="t('release.yml 或 Workflow 编号')" maxlength="132" spellcheck="false" required></label>
+        <label>{{ t('发布 Tag 前缀（可选）') }}<input v-model="tagPrefix" :placeholder="t('例如 kv-app-v')" maxlength="80" spellcheck="false"></label>
+        <label>{{ t('GitHub Token（公开仓库可留空）') }}
           <input v-model="token" type="password" autocomplete="new-password" maxlength="255"
-                 :placeholder="keptToken ? '留空保留现有 Token' : '私有仓库需要 Actions 读取权限'"
+                 :placeholder="keptToken ? t('留空保留现有 Token') : t('私有仓库需要 Actions 读取权限')"
                  :disabled="keptToken && clearToken">
         </label>
-        <label v-if="keptToken" class="checkbox-label"><input v-model="clearToken" type="checkbox"> 清除已存 Token，改为匿名查询</label>
+        <label v-if="keptToken" class="checkbox-label"><input v-model="clearToken" type="checkbox"> {{ t('清除已存 Token，改为匿名查询') }}</label>
         <div class="actions">
-          <button class="primary">{{ busy ? '处理中…' : '验证并保存' }}</button>
+          <button class="primary">{{ busy ? t('处理中…') : t('验证并保存') }}</button>
           <template v-if="binding.configured">
-            <button v-if="!confirmRemoval" type="button" class="quiet" @click="confirmRemoval = true">解除绑定</button>
+            <button v-if="!confirmRemoval" type="button" class="quiet" @click="confirmRemoval = true">{{ t('解除绑定') }}</button>
             <template v-else>
-              <button type="button" class="outline text-danger" @click="remove">确认解除绑定</button>
-              <button type="button" class="quiet" @click="confirmRemoval = false">取消</button>
+              <button type="button" class="outline text-danger" @click="remove">{{ t('确认解除绑定') }}</button>
+              <button type="button" class="quiet" @click="confirmRemoval = false">{{ t('取消') }}</button>
             </template>
           </template>
         </div>
       </fieldset>
     </form>
-    <p v-else-if="busy" class="muted" role="status">正在加载绑定…</p>
-    <button v-else type="button" class="outline github-retry" @click="load">重新加载</button>
-    <p v-if="error" class="error" role="alert">{{ error }}</p>
-    <p v-if="notice" class="muted" role="status">{{ notice }}</p>
+    <p v-else-if="busy" class="muted" role="status">{{ t('正在加载绑定…') }}</p>
+    <button v-else type="button" class="outline github-retry" @click="load">{{ t('重新加载') }}</button>
+    <p v-if="error" class="error" role="alert">{{ t(error) }}</p>
+    <p v-if="notice" class="muted" role="status">{{ t(notice) }}</p>
   </section>
 </template>

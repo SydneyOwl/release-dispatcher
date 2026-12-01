@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { reactive, watch } from 'vue'
+import { t } from '../i18n'
 import { date } from '../format'
 import { activityLabels, type Activity, type ActivityFilters } from './types'
 
@@ -29,45 +30,45 @@ const errors: Record<string, string> = {
 
 <template>
   <div class="project-header overview-header">
-    <h1>操作记录</h1>
-    <button class="outline" @click="emit('refresh')">刷新</button>
+    <h1>{{ t('操作记录') }}</h1>
+    <button class="outline" @click="emit('refresh')">{{ t('刷新') }}</button>
   </div>
 
-  <form class="filters" aria-label="筛选操作记录" @submit.prevent="emit('filter', { ...draft })">
-    <label>项目标识<input v-model.trim="draft.project" list="activity-projects" maxlength="36" pattern="[a-z0-9](?:[a-z0-9\-]{0,34}[a-z0-9])?" placeholder="全部项目"></label>
+  <form class="filters" :aria-label="t('筛选操作记录')" @submit.prevent="emit('filter', { ...draft })">
+    <label>{{ t('项目标识') }}<input v-model.trim="draft.project" list="activity-projects" maxlength="36" pattern="[a-z0-9](?:[a-z0-9\-]{0,34}[a-z0-9])?" :placeholder="t('全部项目')"></label>
     <datalist id="activity-projects">
       <option v-for="project in projects" :key="project.slug" :value="project.slug">{{ project.name }}</option>
     </datalist>
-    <label>操作
+    <label>{{ t('操作') }}
       <select v-model="draft.action">
-        <option value="">全部操作</option>
-        <option v-for="(name, id) in activityLabels" :key="id" :value="id">{{ name }}</option>
+        <option value="">{{ t('全部操作') }}</option>
+        <option v-for="(name, id) in activityLabels" :key="id" :value="id">{{ t(name) }}</option>
       </select>
     </label>
-    <label>开始日期<input v-model="draft.from" type="date" :max="draft.to || undefined"></label>
-    <label>结束日期<input v-model="draft.to" type="date" :min="draft.from || undefined"></label>
-    <button class="outline">筛选</button>
-    <button v-if="filters.project || filters.action || filters.from || filters.to" type="button" class="quiet" @click="emit('filter', { project: '', action: '', from: '', to: '' })">清除筛选</button>
+    <label>{{ t('开始日期') }}<input v-model="draft.from" type="date" :max="draft.to || undefined"></label>
+    <label>{{ t('结束日期') }}<input v-model="draft.to" type="date" :min="draft.from || undefined"></label>
+    <button class="outline">{{ t('筛选') }}</button>
+    <button v-if="filters.project || filters.action || filters.from || filters.to" type="button" class="quiet" @click="emit('filter', { project: '', action: '', from: '', to: '' })">{{ t('清除筛选') }}</button>
   </form>
   <section class="panel">
-    <h2 class="panel-title">操作明细</h2>
-    <p v-if="!items.length" class="panel-body muted">没有符合当前条件的操作记录。</p>
+    <h2 class="panel-title">{{ t('操作明细') }}</h2>
+    <p v-if="!items.length" class="panel-body muted">{{ t('没有符合当前条件的操作记录。') }}</p>
     <div v-else class="table-wrap">
-      <table class="management-table activity-list responsive-table" role="table" aria-label="操作明细">
-        <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">时间</th><th role="columnheader" scope="col">项目</th><th role="columnheader" scope="col">操作</th><th role="columnheader" scope="col">对象</th><th role="columnheader" scope="col">来源和操作者</th><th role="columnheader" scope="col">结果</th></tr></thead>
+      <table class="management-table activity-list responsive-table" role="table" :aria-label="t('操作明细')">
+        <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">{{ t('时间') }}</th><th role="columnheader" scope="col">{{ t('项目') }}</th><th role="columnheader" scope="col">{{ t('操作') }}</th><th role="columnheader" scope="col">{{ t('对象') }}</th><th role="columnheader" scope="col">{{ t('来源和操作者') }}</th><th role="columnheader" scope="col">{{ t('结果') }}</th></tr></thead>
         <tbody role="rowgroup">
           <tr role="row" v-for="event in items" :key="event.id">
-            <td role="cell" data-label="时间">{{ date(event.at) }}</td>
-            <td role="cell" data-label="项目"><a :href="releaseLink(event.project)">{{ event.project }}</a></td>
-            <td role="cell" data-label="操作">{{ activityLabels[event.action] ?? event.action }}</td>
-            <td role="cell" data-label="对象">
+            <td role="cell" :data-label="t('时间')">{{ date(event.at) }}</td>
+            <td role="cell" :data-label="t('项目')"><a :href="releaseLink(event.project)">{{ event.project }}</a></td>
+            <td role="cell" :data-label="t('操作')">{{ t(activityLabels[event.action] ?? event.action) }}</td>
+            <td role="cell" :data-label="t('对象')">
               <a v-if="event.tag && (event.action !== 'artifact_rejected' || event.source === 'web')" :href="releaseLink(event.project, event.tag)">{{ event.subject }}</a>
               <span v-else :title="event.subjectId">{{ event.subject }}</span>
             </td>
-            <td role="cell" data-label="来源和操作者">{{ event.source === 'actions' ? 'GitHub Actions' : '网页' }}<p class="muted" :title="event.actorId">{{ event.actor || '管理员' }}</p></td>
-            <td role="cell" data-label="结果">
-              <span class="status" :class="event.result === 'success' ? 'good' : 'pending'">{{ event.result === 'success' ? '成功' : '已拒绝' }}</span>
-              <p v-if="event.code" class="muted">{{ errors[event.code] ?? event.code }}</p>
+            <td role="cell" :data-label="t('来源和操作者')">{{ event.source === 'actions' ? 'GitHub Actions' : t('网页') }}<p class="muted" :title="event.actorId">{{ event.actor || t('管理员') }}</p></td>
+            <td role="cell" :data-label="t('结果')">
+              <span class="status" :class="event.result === 'success' ? 'good' : 'pending'">{{ event.result === 'success' ? t('成功') : t('已拒绝') }}</span>
+              <p v-if="event.code" class="muted">{{ t(errors[event.code] ?? event.code) }}</p>
             </td>
           </tr>
         </tbody>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { APIError, request } from '../api'
+import { t } from '../i18n'
 import { date } from '../format'
 import type { GitHubArtifact, GitHubRun, RecentGitHubRuns } from './types'
 
@@ -90,31 +91,31 @@ onUnmounted(() => { mounted = false; clearTimeout(timer) })
   <details v-if="artifact" class="github-release" @toggle="toggleRun">
     <summary>
       GitHub Actions
-      <span v-if="displayRun" class="status" :class="status(displayRun).style">{{ status(displayRun).label }}</span>
+      <span v-if="displayRun" class="status" :class="status(displayRun).style">{{ t(status(displayRun).label) }}</span>
     </summary>
     <div class="github-release-content">
-      <a :href="runURL(artifact.runId, artifact.attempt)" target="_blank" rel="noopener noreferrer">查看第 {{ artifact.attempt }} 次运行 ↗</a>
-      <a :href="`https://github.com/${artifact.repository}/commit/${artifact.sha}`" target="_blank" rel="noopener noreferrer">提交 <code>{{ artifact.sha.slice(0, 12) }}</code></a>
-      <p v-if="busy && !displayRun" class="muted" role="status">正在读取构建状态…</p>
-      <p v-if="error" role="alert" class="error">{{ error }} <button type="button" class="text-button" @click="load">重试</button></p>
+      <a :href="runURL(artifact.runId, artifact.attempt)" target="_blank" rel="noopener noreferrer">{{ t('查看第 {attempt} 次运行', { attempt: artifact.attempt }) }} ↗</a>
+      <a :href="`https://github.com/${artifact.repository}/commit/${artifact.sha}`" target="_blank" rel="noopener noreferrer">{{ t('提交') }} <code>{{ artifact.sha.slice(0, 12) }}</code></a>
+      <p v-if="busy && !displayRun" class="muted" role="status">{{ t('正在读取构建状态…') }}</p>
+      <p v-if="error" role="alert" class="error">{{ t(error) }} <button type="button" class="text-button" @click="load">{{ t('重试') }}</button></p>
     </div>
   </details>
   <details v-else class="github-unlinked">
-    <summary>未关联发布的构建{{ unlinkedRuns.length ? `（${unlinkedRuns.length}）` : '' }}</summary>
+    <summary>{{ unlinkedRuns.length ? t('未关联发布的构建（{count}）', { count: unlinkedRuns.length }) : t('未关联发布的构建') }}</summary>
     <div class="github-unlinked-content">
       <div class="content-heading">
         <code v-if="repository">{{ repository }}</code>
-        <button v-if="recent && !recent.configured" type="button" class="outline" @click="emit('settings')">绑定 GitHub Actions</button>
-        <button v-else type="button" class="outline" :disabled="busy" @click="load">{{ busy ? '刷新中…' : '刷新构建状态' }}</button>
+        <button v-if="recent && !recent.configured" type="button" class="outline" @click="emit('settings')">{{ t('绑定 GitHub Actions') }}</button>
+        <button v-else type="button" class="outline" :disabled="busy" @click="load">{{ busy ? t('刷新中…') : t('刷新构建状态') }}</button>
       </div>
-      <p v-if="error" class="error" role="alert">{{ error }} <button type="button" class="text-button" @click="emit('settings')">打开项目设置</button></p>
-      <p v-else-if="recent?.configured && !unlinkedRuns.length" class="muted">最近没有未关联的构建。</p>
+      <p v-if="error" class="error" role="alert">{{ t(error) }} <button type="button" class="text-button" @click="emit('settings')">{{ t('打开项目设置') }}</button></p>
+      <p v-else-if="recent?.configured && !unlinkedRuns.length" class="muted">{{ t('最近没有未关联的构建。') }}</p>
       <ul v-if="unlinkedRuns.length" class="github-runs-list">
         <li v-for="item in unlinkedRuns" :key="`${item.id}/${item.runAttempt}`" class="github-run">
           <a :href="runURL(item.id, item.runAttempt)" target="_blank" rel="noopener noreferrer">
             <code>{{ item.ref || `#${item.runNumber}` }}</code> <span aria-hidden="true">↗</span>
           </a>
-          <span class="status" :class="status(item).style">{{ status(item).label }}</span>
+          <span class="status" :class="status(item).style">{{ t(status(item).label) }}</span>
           <time class="muted" :datetime="item.createdAt">{{ date(Date.parse(item.createdAt) / 1000) }}</time>
         </li>
       </ul>

@@ -1,11 +1,50 @@
+import { locale, t } from './i18n'
+
+const fallbackMessages: Record<string, string> = {
+  login_required: '请先登录。',
+  setup_required: '请先创建管理员。',
+  invalid_login: '账号或密码错误。',
+  invalid_code: '验证码无效或已使用。',
+  not_found: '找不到该记录。',
+  rate_limited: '请求过多，请稍后再试。',
+  internal_error: '操作失败，请稍后重试。',
+  unavailable: '服务暂不可用。',
+}
+
+const detailedMessages: [RegExp, string, string[]][] = [
+  [/^构建号必须高于已发布过的最高构建号 (\d+)。$/, '构建号必须高于已发布过的最高构建号 {minimum}。', ['minimum']],
+  [/^APK 包名为 (.+)，项目要求 (.+)。$/, 'APK 包名为 {actual}，项目要求 {expected}。', ['actual', 'expected']],
+  [/^APK 必须包含 (.+) 原生库。$/, 'APK 必须包含 {abi} 原生库。', ['abi']],
+  [/^APK versionName 为 (.+)，发布要求 (.+)。$/, 'APK versionName 为 {actual}，发布要求 {expected}。', ['actual', 'expected']],
+  [/^APK versionCode 为 (.+)，发布要求 (\d+)。$/, 'APK versionCode 为 {actual}，发布要求 {expected}。', ['actual', 'expected']],
+]
+
+export function localizeAPIMessage(message: string): string {
+  const translated = t(message)
+  if (locale.value === 'zh-CN' || translated !== message) return translated
+  for (const [pattern, source, names] of detailedMessages) {
+    const match = message.match(pattern)
+    if (match) return t(source, Object.fromEntries(names.map((name, index) => [name, match[index + 1]])))
+  }
+  return message
+}
+
 export class APIError extends Error {
   readonly status: number
   readonly code: string
+  private readonly hasServerMessage: boolean
 
   constructor(status: number, payload?: { message?: string; error?: string }) {
     super(payload?.message || `请求失败（HTTP ${status}）。`)
     this.status = status
     this.code = payload?.error ?? ''
+    this.hasServerMessage = Boolean(payload?.message)
+  }
+
+  localizedMessage(): string {
+    if (this.hasServerMessage) return localizeAPIMessage(this.message)
+    if (Object.hasOwn(fallbackMessages, this.code)) return t(fallbackMessages[this.code])
+    return t('请求失败（HTTP {status}）。', { status: this.status })
   }
 }
 

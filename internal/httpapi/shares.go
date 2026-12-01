@@ -220,41 +220,41 @@ func (a *app) publicShare(r *http.Request) (store.ReleaseShare, project, release
 func (a *app) sharePage(w http.ResponseWriter, r *http.Request) {
 	s, p, v, err := a.publicShare(r)
 	if err != nil {
-		shareError(w, err)
+		shareError(w, r, err)
 		return
 	}
-	renderShare(w, http.StatusOK, sharePageData(r, s, p, v), "")
+	renderShare(w, r, http.StatusOK, sharePageData(r, s, p, v), "")
 }
 
 func (a *app) shareDownload(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 	s, p, v, err := a.publicShare(r)
 	if err != nil {
-		shareError(w, err)
+		shareError(w, r, err)
 		return
 	}
 	if len(s.CodeDigest) != 0 {
 		data := sharePageData(r, s, p, v)
 		if r.Method != http.MethodPost {
-			renderShare(w, http.StatusForbidden, data, "请输入提取码下载。")
+			renderShare(w, r, http.StatusForbidden, data, shareCodeRequired)
 			return
 		}
 		ip := a.requestIP(r)
 		if !a.shareLimit.allowed(ip) {
 			w.Header().Set("Retry-After", "180")
-			renderShare(w, http.StatusTooManyRequests, data, "尝试次数过多，请三分钟后重试。")
+			renderShare(w, r, http.StatusTooManyRequests, data, shareRateLimited)
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, 1024)
 		if err := r.ParseForm(); err != nil {
 			a.shareLimit.failed(ip)
-			renderShare(w, http.StatusBadRequest, data, "无法读取提取码，请重试。")
+			renderShare(w, r, http.StatusBadRequest, data, shareCodeUnreadable)
 			return
 		}
 		code := strings.TrimSpace(r.PostForm.Get("code"))
 		if !extractionCodePattern.MatchString(code) || !hmac.Equal(s.CodeDigest, a.shareCodeDigest(s.ID, code)) {
 			a.shareLimit.failed(ip)
-			renderShare(w, http.StatusForbidden, data, "提取码不正确。")
+			renderShare(w, r, http.StatusForbidden, data, shareCodeInvalid)
 			return
 		}
 	}
@@ -272,22 +272,27 @@ func sharePageData(r *http.Request, s store.ReleaseShare, p project, v release) 
 	return data
 }
 
-func shareError(w http.ResponseWriter, err error) {
+func shareError(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, store.ErrNotFound) {
-		renderShare(w, http.StatusNotFound, nil, "分享链接已失效或不存在。")
+		renderShare(w, r, http.StatusNotFound, nil, shareUnavailable)
 		return
 	}
 	internal(w, err)
 }
 
-func renderShare(w http.ResponseWriter, status int, release *sharedRelease, message string) {
+func renderShare(w http.ResponseWriter, r *http.Request, status int, release *sharedRelease, message shareMessage) {
+	locale := shareLocale(r)
+	text := shareTextByLocale[locale]
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Language", locale)
 	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 	w.WriteHeader(status)
 	_ = shareTemplate.Execute(w, struct {
+		Locale  string
+		Text    shareText
 		Release *sharedRelease
 		Message string
-	}{release, message})
+	}{locale, text, release, text.Messages[message]})
 }
 
 func shareStylesheet(w http.ResponseWriter, _ *http.Request) {

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
 import { APIError, request } from './api'
+import { t } from './i18n'
 import type { GlobalSettings, Limits } from './settings'
 
 const props = defineProps<{ config: GlobalSettings }>()
@@ -61,31 +62,31 @@ async function save() {
 <template>
   <div class="project-header">
     <div>
-      <h1>全局设置</h1>
-      <p class="muted">适用于所有项目。保存后，新开始的上传和校验会使用本页设置。</p>
+      <h1>{{ t('全局设置') }}</h1>
+      <p class="muted">{{ t('适用于所有项目。保存后，新开始的上传和校验会使用本页设置。') }}</p>
     </div>
   </div>
   <form class="global-settings" @submit.prevent="save" @input="saved = false">
     <section v-for="section in sections" :key="section.title" class="panel settings-panel">
-      <h2>{{ section.title }}</h2>
+      <h2>{{ t(section.title) }}</h2>
       <div class="global-setting-fields">
         <label v-for="field in section.fields" :key="field.key">
-          {{ field.label }}
+          {{ t(field.label) }}
           <span class="global-setting-value">
             <input v-model.number="draft[field.key]" type="number" step="1" required
                    :min="config.bounds[field.key].min" :max="config.bounds[field.key].max" :disabled="busy || conflict">
-            <span class="muted">{{ field.unit }}</span>
+            <span class="muted">{{ t(field.unit) }}</span>
           </span>
-          <span class="muted">默认 {{ config.defaults[field.key] }}</span>
+          <span class="muted">{{ t('默认 {value}', { value: config.defaults[field.key] }) }}</span>
         </label>
       </div>
     </section>
-    <p v-if="error" class="error" role="alert">{{ error }}</p>
-    <p v-if="saved" class="notice" role="status">全局设置已保存。</p>
+    <p v-if="error" class="error" role="alert">{{ t(error) }}</p>
+    <p v-if="saved" class="notice" role="status">{{ t('全局设置已保存。') }}</p>
     <div class="actions">
-      <button type="submit" class="primary" :disabled="!dirty || busy || conflict">{{ busy ? '正在保存…' : '保存设置' }}</button>
-      <button type="button" class="outline" :disabled="busy || conflict" @click="reset">填入默认值</button>
-      <button v-if="conflict" type="button" class="outline" @click="emit('reload')">加载最新设置</button>
+      <button type="submit" class="primary" :disabled="!dirty || busy || conflict">{{ busy ? t('正在保存…') : t('保存设置') }}</button>
+      <button type="button" class="outline" :disabled="busy || conflict" @click="reset">{{ t('填入默认值') }}</button>
+      <button v-if="conflict" type="button" class="outline" @click="emit('reload')">{{ t('加载最新设置') }}</button>
     </div>
   </form>
 </template>

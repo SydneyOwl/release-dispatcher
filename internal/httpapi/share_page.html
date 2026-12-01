@@ -1,37 +1,41 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="{{.Locale}}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{{if .Release}}{{.Release.Project}} {{.Release.Tag}} · {{end}}下载发布产物</title>
+  <title>{{if .Release}}{{.Release.Project}} {{.Release.Tag}} · {{end}}{{.Text.Title}}</title>
   <link rel="stylesheet" href="/share.css">
 </head>
 <body>
   <main>
+    <nav class="language-switch" aria-label="{{.Text.Language}}">
+      <a href="?lang=zh-CN" lang="zh-CN" hreflang="zh-CN"{{if eq .Locale "zh-CN"}} aria-current="true"{{end}}>中文</a>
+      <a href="?lang=en" lang="en" hreflang="en"{{if eq .Locale "en"}} aria-current="true"{{end}}>English</a>
+    </nav>
     {{if .Release}}
     <header>
       <p>Release Dispatcher</p>
       <h1>{{.Release.Project}} <span>{{.Release.Tag}}</span></h1>
     </header>
     <dl>
-      <dt>构建号</dt><dd>{{.Release.Build}}</dd>
-      <dt>文件大小</dt><dd>{{.Release.Size}}</dd>
-      {{if .Release.Expiry}}<dt>到期时间</dt><dd>{{.Release.Expiry}}</dd>{{end}}
+      <dt>{{.Text.Build}}</dt><dd>{{.Release.Build}}</dd>
+      <dt>{{.Text.Size}}</dt><dd>{{.Release.Size}}</dd>
+      {{if .Release.Expiry}}<dt>{{.Text.Expiry}}</dt><dd>{{.Release.Expiry}}</dd>{{end}}
       <dt>SHA-256</dt><dd><code>{{.Release.Digest}}</code></dd>
     </dl>
     {{if .Release.Protected}}
-    <form method="post" action="{{.Release.DownloadURL}}">
-      <label for="code">提取码</label>
+    <form method="post" action="{{.Release.DownloadURL}}?lang={{.Locale}}">
+      <label for="code">{{.Text.Code}}</label>
       <input id="code" name="code" type="password" required autocomplete="off"
              minlength="6" maxlength="32" pattern="[A-Za-z0-9]{6,32}">
       {{if .Message}}<p class="error" role="alert">{{.Message}}</p>{{end}}
-      <button type="submit">下载产物</button>
+      <button type="submit">{{.Text.Download}}</button>
     </form>
     {{else}}
-    <a class="download" href="{{.Release.DownloadURL}}" download>下载产物</a>
+    <a class="download" href="{{.Release.DownloadURL}}?lang={{.Locale}}" download>{{.Text.Download}}</a>
     {{end}}
     {{else}}
-    <h1>链接不可用</h1>
+    <h1>{{.Text.Unavailable}}</h1>
     <p>{{.Message}}</p>
     {{end}}
   </main>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import type { APIError } from '../api'
+import { t } from '../i18n'
 import type { Limits } from '../settings'
 import GitHubSettings from './GitHubSettings.vue'
 import { platforms, targetLabel, targets, updateVariablePrefix, type ProjectAction, type ProjectOverview } from './types'
@@ -23,7 +24,7 @@ const variables = computed(() => [
 ])
 const variablesText = computed(() => variables.value.filter(item => item.value).map(item => `${item.name}=${item.value}`).join('\n'))
 const secretName = computed(() => `${prefix.value}_UPDATE_UPLOAD_KEY`)
-const device = computed(() => `update_url=${origin}\nupdate_project=${props.project.slug}\nupdate_client_key=<此设备的 Client Key>`)
+const device = computed(() => `update_url=${origin}\nupdate_project=${props.project.slug}\nupdate_client_key=<${t('此设备的 Client Key')}>`)
 watch(() => props.project.slug, () => { copied.value = ''; copyError.value = '' })
 
 async function copy(value: string, item: string) {
@@ -43,64 +44,64 @@ async function copy(value: string, item: string) {
     <div class="settings-column">
       <section class="panel settings-panel">
         <div class="content-heading">
-          <div><h2>项目和校验</h2><p class="muted">构建目标和发布前的产物检查。</p></div>
-          <button class="outline" @click="emit('edit')">编辑设置</button>
+          <div><h2>{{ t('项目和校验') }}</h2><p class="muted">{{ t('构建目标和发布前的产物检查。') }}</p></div>
+          <button class="outline" @click="emit('edit')">{{ t('编辑设置') }}</button>
         </div>
         <dl class="setting-facts">
-          <div><dt>项目名称</dt><dd>{{ project.name }}</dd></div>
-          <div><dt>项目标识</dt><dd><code>{{ project.slug }}</code></dd></div>
-          <div><dt>构建目标</dt><dd>{{ targetLabel(project.target) }}</dd></div>
-          <div v-if="builtin"><dt>内置产物校验</dt><dd><span class="status" :class="project.verifyArtifacts ? 'good' : 'closed'">{{ project.verifyArtifacts ? '已开启' : '已关闭' }}</span></dd></div>
+          <div><dt>{{ t('项目名称') }}</dt><dd>{{ project.name }}</dd></div>
+          <div><dt>{{ t('项目标识') }}</dt><dd><code>{{ project.slug }}</code></dd></div>
+          <div><dt>{{ t('构建目标') }}</dt><dd>{{ targetLabel(project.target) }}</dd></div>
+          <div v-if="builtin"><dt>{{ t('内置产物校验') }}</dt><dd><span class="status" :class="project.verifyArtifacts ? 'good' : 'closed'">{{ project.verifyArtifacts ? t('已开启') : t('已关闭') }}</span></dd></div>
           <template v-if="android && (project.verifyArtifacts || project.apkPackage || project.apkCertificate)">
-            <div><dt>Android 包名</dt><dd>{{ project.apkPackage || '未配置' }}</dd></div>
-            <div><dt>APK 证书指纹</dt><dd><code>{{ project.apkCertificate || '未配置' }}</code></dd></div>
+            <div><dt>{{ t('Android 包名') }}</dt><dd>{{ project.apkPackage || t('未配置') }}</dd></div>
+            <div><dt>{{ t('APK 证书指纹') }}</dt><dd><code>{{ project.apkCertificate || t('未配置') }}</code></dd></div>
           </template>
         </dl>
         <div class="project-script-field">
           <div class="content-heading">
             <div class="actions">
-              <h3>Lua 校验脚本</h3>
-              <span class="status" :class="project.artifactScriptSHA256 ? 'good' : 'closed'">{{ project.artifactScriptSHA256 ? '已配置' : '未配置' }}</span>
+              <h3>{{ t('Lua 校验脚本') }}</h3>
+              <span class="status" :class="project.artifactScriptSHA256 ? 'good' : 'closed'">{{ project.artifactScriptSHA256 ? t('已配置') : t('未配置') }}</span>
             </div>
-            <a v-if="project.artifactScriptSHA256" class="outline action-link" :href="'/api/admin' + scriptPath" download>下载脚本</a>
+            <a v-if="project.artifactScriptSHA256" class="outline action-link" :href="'/api/admin' + scriptPath" download>{{ t('下载脚本') }}</a>
           </div>
           <dl v-if="project.artifactScriptSHA256">
-            <dt>脚本 SHA-256</dt><dd><code>{{ project.artifactScriptSHA256 }}</code></dd>
+            <dt>{{ t('脚本 SHA-256') }}</dt><dd><code>{{ project.artifactScriptSHA256 }}</code></dd>
           </dl>
-          <p class="muted">脚本返回 true 时通过，返回 false 时可附上原因。<template v-if="limits">文件上限 {{ limits.scriptSourceKiB }} KiB。</template></p>
+          <p class="muted">{{ t('脚本返回 true 时通过，返回 false 时可附上原因。') }} <template v-if="limits">{{ t('文件上限 {size} KiB。', { size: limits.scriptSourceKiB }) }}</template></p>
           <details>
-            <summary>脚本示例</summary>
+            <summary>{{ t('脚本示例') }}</summary>
             <pre class="config-inline"><code>if artifact.size &gt; 20 * 1024 * 1024 then
-  return false, "产物大于 20 MiB"
+  return false, "{{ t('产物大于 20 MiB') }}"
 end
 return true</code></pre>
-            <p class="muted">可读取产物名称、版本和 SHA-256，也可用 <code>artifact.read</code>、<code>artifact.zip_has</code>、<code>artifact.zip_read</code> 检查文件内容。</p>
+            <p class="muted">{{ t('可读取产物名称、版本和 SHA-256，也可用') }} <code>artifact.read</code>{{ t('、') }}<code>artifact.zip_has</code>{{ t('、') }}<code>artifact.zip_read</code> {{ t('检查文件内容。') }}</p>
           </details>
         </div>
       </section>
       <section class="panel settings-panel device-panel">
         <div class="content-heading">
-          <div><h2>设备配置</h2><p v-if="androidUpdater || kindle" class="muted">{{ androidUpdater ? 'Android 启动页 → 凭据设置' : 'Kindle · calendar.conf' }}</p></div>
+          <div><h2>{{ t('设备配置') }}</h2><p v-if="androidUpdater || kindle" class="muted">{{ androidUpdater ? t('Android 启动页 → 凭据设置') : 'Kindle · calendar.conf' }}</p></div>
         </div>
-        <p v-if="androidUpdater" class="device-instruction">点启动页齿轮，填入为该设备创建的更新 Client Key。进入应用后，在设置中检查更新。</p>
+        <p v-if="androidUpdater" class="device-instruction">{{ t('点启动页齿轮，填入为该设备创建的更新 Client Key。进入应用后，在设置中检查更新。') }}</p>
         <pre v-else-if="kindle" class="config-inline"><code>{{ device }}</code></pre>
-        <p v-else class="device-instruction">兼容的客户端可以用项目的 Client Key 检查更新和下载产物。也可以从版本发布页手动下载。</p>
+        <p v-else class="device-instruction">{{ t('兼容的客户端可以用项目的 Client Key 检查更新和下载产物。也可以从版本发布页手动下载。') }}</p>
         <div class="actions settings-actions">
-          <button class="text-button" @click="emit('clients')">管理设备凭据 <span aria-hidden="true">→</span></button>
-          <button v-if="kindle" type="button" class="outline" @click="copy(device, 'device')">{{ copied === 'device' ? '已复制' : '复制模板' }}</button>
+          <button class="text-button" @click="emit('clients')">{{ t('管理设备凭据') }} <span aria-hidden="true">→</span></button>
+          <button v-if="kindle" type="button" class="outline" @click="copy(device, 'device')">{{ copied === 'device' ? t('已复制') : t('复制模板') }}</button>
         </div>
       </section>
       <section class="panel settings-panel">
         <div class="content-heading">
           <div>
-            <h2>项目管理</h2>
-            <p v-if="project.archivedAt" class="muted">已归档。恢复后可继续发布和分发。</p>
-            <p v-else-if="project.lastPublished !== null" class="muted">归档会暂停发布和分发，保留发布历史。</p>
-            <p v-else class="muted">此项目从未发布，可以永久删除。</p>
+            <h2>{{ t('项目管理') }}</h2>
+            <p v-if="project.archivedAt" class="muted">{{ t('已归档。恢复后可继续发布和分发。') }}</p>
+            <p v-else-if="project.lastPublished !== null" class="muted">{{ t('归档会暂停发布和分发，保留发布历史。') }}</p>
+            <p v-else class="muted">{{ t('此项目从未发布，可以永久删除。') }}</p>
           </div>
-          <button v-if="project.archivedAt" class="outline" @click="emit('lifecycle', 'restoreProject')">恢复项目</button>
-          <button v-else-if="project.lastPublished !== null" class="outline" @click="emit('lifecycle', 'archiveProject')">归档项目</button>
-          <button v-else class="outline text-danger" @click="emit('lifecycle', 'deleteProject')">删除项目</button>
+          <button v-if="project.archivedAt" class="outline" @click="emit('lifecycle', 'restoreProject')">{{ t('恢复项目') }}</button>
+          <button v-else-if="project.lastPublished !== null" class="outline" @click="emit('lifecycle', 'archiveProject')">{{ t('归档项目') }}</button>
+          <button v-else class="outline text-danger" @click="emit('lifecycle', 'deleteProject')">{{ t('删除项目') }}</button>
         </div>
       </section>
     </div>
@@ -108,29 +109,29 @@ return true</code></pre>
     <div class="settings-column">
       <GitHubSettings :key="project.slug" :slug="project.slug" @login-required="emit('loginRequired', $event)" />
       <section class="panel settings-panel actions-config">
-        <div class="content-heading"><div><h2>Actions 上传配置</h2><p class="muted">在仓库的 Actions 设置中添加以下配置。</p></div></div>
+        <div class="content-heading"><div><h2>{{ t('Actions 上传配置') }}</h2><p class="muted">{{ t('在仓库的 Actions 设置中添加以下配置。') }}</p></div></div>
         <div class="config-group">
           <div class="config-group-head">
             <h3>Variables</h3>
-            <button type="button" class="outline" @click="copy(variablesText, 'variables')">{{ copied === 'variables' ? '已复制' : '复制全部变量' }}</button>
+            <button type="button" class="outline" @click="copy(variablesText, 'variables')">{{ copied === 'variables' ? t('已复制') : t('复制全部变量') }}</button>
           </div>
           <dl class="config-list">
             <div v-for="item in variables" :key="item.name" class="config-row">
-              <div><dt><code>{{ item.name }}</code></dt><dd><code v-if="item.value">{{ item.value }}</code><span v-else class="muted">等待生成签名公钥</span></dd></div>
-              <button v-if="item.value" type="button" class="quiet config-copy" :aria-label="`复制 ${item.name} 的值`" @click="copy(item.value, item.name)">{{ copied === item.name ? '已复制' : '复制值' }}</button>
-              <button v-else type="button" class="quiet config-copy" @click="emit('signing')">签名设置 <span aria-hidden="true">→</span></button>
+              <div><dt><code>{{ item.name }}</code></dt><dd><code v-if="item.value">{{ item.value }}</code><span v-else class="muted">{{ t('等待生成签名公钥') }}</span></dd></div>
+              <button v-if="item.value" type="button" class="quiet config-copy" :aria-label="t('复制 {name} 的值', { name: item.name })" @click="copy(item.value, item.name)">{{ copied === item.name ? t('已复制') : t('复制值') }}</button>
+              <button v-else type="button" class="quiet config-copy" @click="emit('signing')">{{ t('签名设置') }} <span aria-hidden="true">→</span></button>
             </div>
           </dl>
         </div>
         <div class="config-group">
-          <div class="config-group-head"><h3>Secret 名称</h3></div>
+          <div class="config-group-head"><h3>{{ t('Secret 名称') }}</h3></div>
           <div class="config-row config-secret">
             <code>{{ secretName }}</code>
-            <button type="button" class="quiet config-copy" @click="copy(secretName, 'secret')">{{ copied === 'secret' ? '已复制' : '复制名称' }}</button>
+            <button type="button" class="quiet config-copy" @click="copy(secretName, 'secret')">{{ copied === 'secret' ? t('已复制') : t('复制名称') }}</button>
           </div>
-          <button class="text-button" @click="emit('upload')">管理上传凭据 <span aria-hidden="true">→</span></button>
+          <button class="text-button" @click="emit('upload')">{{ t('管理上传凭据') }} <span aria-hidden="true">→</span></button>
         </div>
-        <p v-if="copyError" class="error" role="alert">{{ copyError }}</p>
+        <p v-if="copyError" class="error" role="alert">{{ t(copyError) }}</p>
       </section>
     </div>
   </section>
