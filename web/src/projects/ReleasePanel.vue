@@ -40,7 +40,8 @@ const artifactPath = (slug: string, tag: string) => `/projects/${slug}/releases/
 const downloadURL = (release: Release) => `/api/admin${artifactPath(props.project.slug, release.tag)}`
 watch(() => props.filters.q, value => search.value = value)
 watch(() => props.detail?.tag, () => { copied.value = ''; copyError.value = '' })
-const source = (release: Release) => release.source === 'actions' ? 'GitHub Actions' : t('网页')
+const source = (release: Release) => release.source === 'actions'
+  ? release.ciPlatform || (release.githubArtifact ? 'GitHub Actions' : 'CI') : t('网页')
 const time = (value?: number | null) => value == null ? '—' : date(value)
 
 function githubPreview(artifact: GitHubArtifact) {
@@ -180,7 +181,7 @@ function copyLink() {
             </template>
           </dl>
           <GitHubRuns v-if="detail.githubArtifact" :key="`${project.slug}/${detail.tag}`"
-                      :slug="project.slug" :release-tag="detail.tag" :artifact="detail.githubArtifact"
+                      :slug="project.slug" :release-tag="detail.tag" :artifact="detail.githubArtifact" :label="source(detail)"
                       @login-required="emit('loginRequired', $event)" />
           <div><h3>{{ t('更新说明') }}</h3><p class="release-notes">{{ detail.notes || t('没有填写更新说明。') }}</p></div>
         </div>
@@ -200,7 +201,7 @@ function copyLink() {
       </label>
       <label>{{ t('来源') }}
         <select :value="filters.source" @change="emit('filter', { ...filters, q: search.trim(), source: ($event.target as HTMLSelectElement).value })">
-          <option value="">{{ t('全部来源') }}</option><option value="web">{{ t('网页') }}</option><option value="actions">GitHub Actions</option>
+          <option value="">{{ t('全部来源') }}</option><option value="web">{{ t('网页') }}</option><option value="actions">{{ t('CI 发布') }}</option>
         </select>
       </label>
       <label>{{ t('排序') }}
@@ -223,7 +224,7 @@ function copyLink() {
             <td role="cell" :data-label="t('构建号')">{{ release.build }}</td>
             <td role="cell"><span class="status" :class="status(release).style">{{ currentTag === release.tag ? t('当前推送') : t(status(release).label) }}</span></td>
             <td role="cell" :data-label="t('来源')">
-              <GitHubRuns v-if="release.githubArtifact" :slug="project.slug" :release-tag="release.tag" :artifact="release.githubArtifact"
+              <GitHubRuns v-if="release.githubArtifact" :slug="project.slug" :release-tag="release.tag" :artifact="release.githubArtifact" :label="source(release)"
                           :preview="githubPreview(release.githubArtifact)" @login-required="emit('loginRequired', $event)" />
               <template v-else>{{ source(release) }}</template>
             </td>

@@ -83,7 +83,7 @@ func (s *Store) draft(ctx context.Context, v Release, revision string) *gorm.DB 
 
 func (s *Store) SetDraftArtifact(ctx context.Context, v Release, revision string) (bool, error) {
 	result := s.draft(ctx, v, revision).Select("Digest", "MD5", "Size", "Source", "ArtifactCheck",
-		"ArtifactName", "UploadedAt", "DraftRevision", "GitHubArtifact").Updates(v)
+		"ArtifactName", "UploadedAt", "DraftRevision", "GitHubArtifact", "CIPlatform").Updates(v)
 	return result.RowsAffected == 1, result.Error
 }
 

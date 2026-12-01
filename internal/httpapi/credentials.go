@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/SydneyOwl/release-dispatcher/internal/store"
@@ -84,6 +85,17 @@ func validNote(note string) bool {
 	return utf8.RuneCountInString(note) <= 240 && !strings.ContainsRune(note, 0)
 }
 
+func parseCIPlatform(value *string, kind string) (string, error) {
+	if value == nil {
+		return "", nil
+	}
+	label := strings.TrimSpace(*value)
+	if kind != "upload" || utf8.RuneCountInString(label) > 40 || strings.ContainsFunc(*value, unicode.IsControl) {
+		return "", issue(400, "invalid_ci_platform", "CI 平台名称最多 40 个字符，不能包含控制字符，且仅适用于上传密钥。")
+	}
+	return label, nil
+}
+
 func credentialActivity(credential store.Credential, action string) store.Activity {
 	event := webActivity(credential.Project, action, credential.Name)
 	event.SubjectID = credential.ID
@@ -100,7 +112,10 @@ func (a *app) createCredential(w http.ResponseWriter, r *http.Request) {
 		notFound(w)
 		return
 	}
-	var input struct{ Name, Note, ReplacesID string }
+	var input struct {
+		Name, Note, ReplacesID string
+		CIPlatform             *string `json:"ciPlatform"`
+	}
 	if !decodeJSON(w, r, &input) {
 		return
 	}
@@ -113,13 +128,18 @@ func (a *app) createCredential(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, "invalid_credential", "请检查备注（最多 240 个字符）及凭据类型。")
 		return
 	}
+	platform, err := parseCIPlatform(input.CIPlatform, kind)
+	if err != nil {
+		report(w, err)
+		return
+	}
 	key := newToken()
 	credential := store.Credential{
 		ID: base64.RawURLEncoding.EncodeToString(randomBytes(18)), Project: p.Slug, Kind: kind,
-		Name: name, Note: note, Digest: digestToken(key), Created: time.Now().Unix(), ReplacesID: input.ReplacesID,
+		Name: name, Note: note, CIPlatform: platform, Digest: digestToken(key), Created: time.Now().Unix(), ReplacesID: input.ReplacesID,
 	}
 	ctx := r.Context()
-	err := a.db.Transaction(ctx, func(tx *store.Store) error {
+	err = a.db.Transaction(ctx, func(tx *store.Store) error {
 		action := "credential_created"
 		if input.ReplacesID != "" {
 			old, err := tx.Credential(ctx, p.Slug, kind, input.ReplacesID)
@@ -144,6 +164,9 @@ func (a *app) createCredential(w http.ResponseWriter, r *http.Request) {
 				}
 				return issue(409, "rotation_pending", "此凭据已有替换 Key，请在新 Key 的记录中继续轮换。")
 			}
+			if input.CIPlatform == nil {
+				credential.CIPlatform = old.CIPlatform
+			}
 			action = "rotation_started"
 		}
 		if err := tx.CreateCredential(ctx, credential); err != nil {
@@ -162,29 +185,48 @@ func (a *app) createCredential(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *app) editCredential(w http.ResponseWriter, r *http.Request) {
-	var input struct{ Note string }
+	var input struct {
+		Note       *string
+		CIPlatform *string `json:"ciPlatform"`
+	}
 	if !decodeJSON(w, r, &input) {
 		return
 	}
-	note := strings.TrimSpace(input.Note)
+	var note string
+	if input.Note != nil {
+		note = strings.TrimSpace(*input.Note)
+	}
 	if !validNote(note) {
 		problem(w, 400, "invalid_note", "备注最多 240 个字符。")
 		return
 	}
+	kind := r.PathValue("kind")
+	platform, err := parseCIPlatform(input.CIPlatform, kind)
+	if err != nil {
+		report(w, err)
+		return
+	}
 	ctx := r.Context()
-	err := a.db.Transaction(ctx, func(tx *store.Store) error {
-		credential, err := tx.Credential(ctx, r.PathValue("project"), r.PathValue("kind"), r.PathValue("id"))
+	err = a.db.Transaction(ctx, func(tx *store.Store) error {
+		credential, err := tx.Credential(ctx, r.PathValue("project"), kind, r.PathValue("id"))
 		if err != nil {
 			return err
 		}
 		if credential.HiddenAt != nil {
 			return store.ErrNotFound
 		}
-		if credential.Note == note {
+		updatedNote, updatedPlatform := note, credential.CIPlatform
+		if input.Note == nil && input.CIPlatform != nil {
+			updatedNote = credential.Note
+		}
+		if input.CIPlatform != nil {
+			updatedPlatform = platform
+		}
+		if credential.Note == updatedNote && credential.CIPlatform == updatedPlatform {
 			return nil
 		}
-		credential.Note = note
-		if err := tx.UpdateCredentialNote(ctx, credential); err != nil {
+		credential.Note, credential.CIPlatform = updatedNote, updatedPlatform
+		if err := tx.UpdateCredentialSettings(ctx, credential); err != nil {
 			return err
 		}
 		return tx.AddActivity(ctx, credentialActivity(credential, "credential_edited"))

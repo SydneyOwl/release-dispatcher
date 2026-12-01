@@ -2,7 +2,7 @@
 
 English · [简体中文](README_CN.md)
 
-Release Dispatcher is a self-hosted service for software releases and updates. Publish artifacts through the web console or GitHub Actions, deliver signed update manifests to devices, and share specific releases by link. It supports Android, Kindle Voyage, Windows, Linux, and macOS. The service runs in a single container, with the database and artifacts stored in `/data`. Each project has its own credentials and signing key.
+Release Dispatcher is a self-hosted service for software releases and updates. Publish artifacts through the web console or your CI platform, deliver signed update manifests to devices, and share specific releases by link. It supports Android, Kindle Voyage, Windows, Linux, and macOS. The service runs in a single container, with the database and artifacts stored in `/data`. Each project has its own credentials and signing key.
 
 - [Deployment and first-time setup](#deployment)
 - [Create a project and manage releases](#create-a-project)
@@ -119,7 +119,7 @@ The command removes files with no version references and temporary files left by
 
 1. Sign in and select **New project**. Choose a platform and architecture. You can upload a Lua verification script for any project during setup. Android and Kindle Voyage projects can also use built-in verification.
 2. Open **Public signing key** and generate a key pair. The service encrypts the private signing key before storing it. Clients with automatic updates embed the raw public key in Base64 at build time to verify update manifests.
-3. In **Clients**, issue a Client Key for each device. In **Actions API Key**, create a separate upload credential for each workflow. The console shows a credential only once when you create it.
+3. In **Clients**, issue a Client Key for each device. In **CI upload keys**, create a separate upload key for each CI workflow. The console shows a credential only once when you create it.
 4. To publish manually, create a draft in **Releases**. Open the draft, upload the artifact, review it, and confirm publication. Kindle and desktop projects derive the build number from the tag. For Android, the tag without the `v` prefix must match the APK's `versionName`, and the build number must match its `versionCode`.
 
 | Platform | Architecture | Artifact |
@@ -132,7 +132,7 @@ The command removes files with no version references and temporary files left by
 
 Web and CI uploads for all projects share the single-file limit under **Global settings → Artifact uploads**. The default is 128 MiB.
 
-Desktop artifacts keep their original filenames when downloaded from the release page or a share link. A published release keeps its artifact. If Actions retries an available tag with the exact same artifact, the service returns the existing release.
+Desktop artifacts keep their original filenames when downloaded from the release page or a share link. A published release keeps its artifact. If CI retries an available tag with the exact same artifact, the service returns the existing release.
 
 ### Project overview and release management
 
@@ -193,13 +193,15 @@ In the sidebar, open **Global settings** to change limits for Lua runtime, scrip
 
 The per-read limit applies to raw bytes and decompressed ZIP entries. If you lower the script file size limit, reduce the size of any existing script that exceeds it before it can run again.
 
-### Device credentials and Actions key rotation
+### Device credentials and CI upload keys
 
 **Clients** shows the purpose, creation time, revocation time, and most recent successful update check for each credential. A response with no available update still counts as a successful check. The service updates each credential's record at most once per minute. When you create a Kindle credential, you can copy a `calendar.conf` update configuration that includes it.
 
-In **Actions API Key**, select **Rotate** on the old key, then create and copy the new key and update the workflow secret. After a successful upload with the new key, refresh the list and select **Revoke old key** on the new key's entry. A new release or a retry with an identical artifact accepted by the service both count as successful uploads. The console reveals the new key only when you create it.
+Under **CI upload keys**, you can set an optional **CI platform** when you create or edit a key. Choose a suggestion such as GitHub Actions, GitLab CI, or Jenkins, or enter your own label. Release history and the activity log keep the platform recorded at upload time. When the key has no platform set, uploads with GitHub run metadata show **GitHub Actions** and other CI uploads show **CI**. All CI platforms use the same [upload API](#api).
 
-You can select **Delete** to hide revoked device credentials and Actions API keys from the credential list. The service retains the activity log and key rotation history.
+Select **Rotate** on an existing key to create a replacement. The new key inherits the platform unless you change or clear it. Copy the new key and update the secret in your CI system. After a successful upload with the new key, refresh the list and select **Revoke old key** on the new key's entry. A new release or a retry with an identical artifact accepted by the service both count as successful uploads. The console reveals the new key only when you create it.
+
+You can select **Delete** to hide revoked device credentials and CI upload keys from the credential list. The service retains the activity log and key rotation history.
 
 ### Revoke a signing key
 
@@ -211,11 +213,11 @@ To resume updates, generate a new key pair, rebuild clients with the new public 
 
 Select the relevant tag in **Releases** and click **Withdraw now**. Review the release that devices will see after withdrawal, enter an optional reason, and confirm. New update checks return the available release with the highest build number. If all releases have been withdrawn, update checks return HTTP 204. Device requests for withdrawn artifacts return HTTP 404. Administrators can still view release history and download artifacts to troubleshoot.
 
-The service reserves the withdrawn tag and build number. Rerunning GitHub Actions for that tag returns HTTP 409. To update devices already using the withdrawn release, publish a higher build number. Devices handle transfers that already started and any artifacts they downloaded earlier.
+The service reserves the withdrawn tag and build number. Retrying that tag from CI returns HTTP 409. To update devices already using the withdrawn release, publish a higher build number. Devices handle transfers that already started and any artifacts they downloaded earlier.
 
 ## Activity log
 
-Open **Activity log** in the sidebar to filter by project ID, action, or date. The list shows the timestamp, target, source, actor, and result. For Actions releases, the upload credential's name and ID identify the actor. Activity covers publications, verification failures, withdrawals, credential rotation and revocation, signing key changes, and project settings changes. Plaintext credentials and private keys are excluded from the log.
+Open **Activity log** in the sidebar to filter by project ID, action, or date. The list shows the timestamp, target, source, actor, and result. For CI releases, the upload key's name and ID identify the actor. Activity covers publications, verification failures, withdrawals, credential rotation and revocation, signing key changes, and project settings changes. Plaintext credentials and private keys are excluded from the log.
 
 Usage tracking and the activity log begin collecting data when enabled. Older credentials or keys that are still active may show no timestamp for their first use or creation. Their current fingerprints remain visible where applicable.
 
@@ -230,7 +232,7 @@ In **Project settings → GitHub Actions build status**, enter the GitHub reposi
 | Kindle Voyage | `release-kv-app.yml` | `kv-app-v` |
 | Android | `android-release.yml` | `android-v` |
 
-Expand the **Source** column in release history or open release details to see the GitHub Actions run and commit. Release Dispatcher links uploads to runs using the repository, run ID, and attempt number recorded by the upload action. Recent runs with no matching release appear in a collapsible section at the bottom of release history. Active runs refresh about every 30 seconds. Older releases that lack run metadata still show their original source.
+Expand the **Source** column in release history or open release details to see the GitHub Actions run and commit. Release Dispatcher links uploads to runs using the repository, run ID, and attempt number recorded by the upload action. Recent runs with no matching release appear in a collapsible section at the bottom of release history. Active runs refresh about every 30 seconds. CI releases without a platform label or GitHub run metadata show **CI**.
 
 ### Publish or upgrade the service image
 
@@ -251,7 +253,7 @@ After building the artifact, call this project's upload action from the same job
     artifact: dist/app.zip
 ```
 
-Set `origin` to your Release Dispatcher HTTPS origin and `project` to the project ID. Use an Actions API key issued in the project console as `upload_key`. Use the `vMAJOR.MINOR.PATCH` format for `tag`. Set `artifact` to an absolute path or a path relative to the calling GitHub workspace. Android APKs also need `build`, which must match the APK's `versionCode`.
+Set `origin` to your Release Dispatcher HTTPS origin and `project` to the project ID. Use a CI upload key issued in the project console as `upload_key`. Use the `vMAJOR.MINOR.PATCH` format for `tag`. Set `artifact` to an absolute path or a path relative to the calling GitHub workspace. Android APKs also need `build`, which must match the APK's `versionCode`.
 
 Push this project to GitHub and publish a `v1` tag containing `action.yml` before pushing or running the client workflow that references it. If this project is private, grant the calling repository access under **Settings → Actions → General → Access** and check that the caller's Actions policy permits this action. Use `v1` for the action and `release-dispatcher-vMAJOR.MINOR.PATCH` to build the service image.
 
@@ -266,8 +268,8 @@ Owl Assistant's Kindle and Android workflows build artifacts in the repository c
 | Variables | `KINDLE_UPDATE_PUBLIC_KEY` | Raw Kindle public key in Base64 |
 | Variables | `ANDROID_UPDATE_PROJECT` | Android project ID |
 | Variables | `ANDROID_UPDATE_PUBLIC_KEY` | Raw Android public key in Base64 |
-| Secrets | `KINDLE_UPDATE_UPLOAD_KEY` | Kindle project's Actions API key |
-| Secrets | `ANDROID_UPDATE_UPLOAD_KEY` | Android project's Actions API key |
+| Secrets | `KINDLE_UPDATE_UPLOAD_KEY` | Kindle project's CI upload key |
+| Secrets | `ANDROID_UPDATE_UPLOAD_KEY` | Android project's CI upload key |
 
 Push `kv-app-vMAJOR.MINOR.PATCH` or `android-vMAJOR.MINOR.PATCH` to publish. Android continues to use the existing APK signing configuration and uses the workflow run number as `versionCode`. [APK signing instructions](https://github.com/SydneyOwl/owl-assistant/blob/master/docs/android-release.md)
 
@@ -284,7 +286,7 @@ Devices authenticate with `Authorization: Bearer <Client Key>`.
 - `GET /api/v1/projects/{project}/latest` returns the Base64-encoded signed manifest and Ed25519 signature. If no releases are available, it returns HTTP 204.
 - `GET /api/v1/projects/{project}/releases/{build}/artifact` downloads the artifact for an available build.
 
-Actions use `Authorization: Bearer <API Key>` and `Content-Type: application/octet-stream` to upload an artifact and publish it with `POST /api/v1/projects/{project}/releases/{tag}`. Android requests also include `X-Release-Build`. You can supply a percent-encoded UTF-8 filename with `X-Artifact-Filename`. Both Owl Assistant workflows use this project's publishing action.
+CI platforms use `Authorization: Bearer <API Key>` and `Content-Type: application/octet-stream` to upload an artifact and publish it with `POST /api/v1/projects/{project}/releases/{tag}`. Android requests also include `X-Release-Build`. You can supply a percent-encoded UTF-8 filename with `X-Artifact-Filename`. Both Owl Assistant workflows use this project's publishing action.
 
 Use `POST /api/admin/projects/{project}/releases/{tag}/withdraw` to withdraw a release. It requires an administrator session and a same-origin `Origin` header. Repeated requests return the same withdrawal record.
 

@@ -43,9 +43,9 @@ func (s *Store) ActiveReplacement(ctx context.Context, project, id string) (Cred
 	return credential, err
 }
 
-func (s *Store) UpdateCredentialNote(ctx context.Context, credential Credential) error {
+func (s *Store) UpdateCredentialSettings(ctx context.Context, credential Credential) error {
 	return s.credentials(ctx, credential.Project, credential.Kind).Where(map[string]any{"id": credential.ID}).
-		Update("note", credential.Note).Error
+		Select("Note", "CIPlatform").Updates(credential).Error
 }
 
 func (s *Store) RevokeCredential(ctx context.Context, project, kind, id string, now int64) error {

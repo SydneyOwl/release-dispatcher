@@ -298,6 +298,7 @@ func (a *app) uploadDraft(w http.ResponseWriter, r *http.Request) {
 	defer os.Remove(staged.path)
 	replaced := v.Digest
 	v.Digest, v.MD5, v.Size, v.ArtifactName = staged.digest, staged.md5, staged.size, staged.name
+	v.CIPlatform = ""
 	v.GitHubArtifact = nil
 	if err := a.verifyArtifact(ctx, p, &v, staged.path, false, limits); err != nil {
 		a.recordRejectedArtifact(ctx, v, store.Credential{}, err)
@@ -382,6 +383,13 @@ func withdrawnRelease() error {
 	return issue(409, "release_withdrawn", "此版本已下架，请使用新的 Tag 和更高的构建号。")
 }
 
+func releaseCIPlatform(credential store.Credential, artifact *store.GitHubArtifact) string {
+	if credential.CIPlatform == "" && artifact != nil {
+		return "GitHub Actions"
+	}
+	return credential.CIPlatform
+}
+
 func (a *app) publishCI(w http.ResponseWriter, r *http.Request) {
 	p, credential, digest, ok := a.authorizeProject(w, r, "upload")
 	if !ok {
@@ -416,7 +424,8 @@ func (a *app) publishCI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	v := release{Project: p.Slug, Tag: tag, Build: build, Created: time.Now().Unix(), Source: "actions", GitHubArtifact: githubArtifact}
+	v := release{Project: p.Slug, Tag: tag, Build: build, Created: time.Now().Unix(), Source: "actions", GitHubArtifact: githubArtifact,
+		CIPlatform: releaseCIPlatform(credential, githubArtifact)}
 	staged, err := a.stageArtifact(w, r, limits.ArtifactUploadBytes())
 	if err != nil {
 		a.recordRejectedArtifact(ctx, v, credential, err)
@@ -448,6 +457,7 @@ func (a *app) publishCI(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
+		v.CIPlatform = releaseCIPlatform(currentCredential, githubArtifact)
 		existing, err := tx.Release(ctx, p.Slug, tag)
 		switch {
 		case errors.Is(err, store.ErrNotFound):

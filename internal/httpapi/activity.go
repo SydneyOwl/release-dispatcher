@@ -32,6 +32,7 @@ func releaseActivity(v release, action string, credential store.Credential) stor
 	event.Tag = v.Tag
 	if credential.ID != "" {
 		event.Source, event.Actor, event.ActorID = "actions", credential.Name, credential.ID
+		event.CIPlatform = v.CIPlatform
 	}
 	return event
 }

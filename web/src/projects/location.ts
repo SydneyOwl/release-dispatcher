@@ -4,7 +4,7 @@ export const tabs = [
   { id: 'releases', label: '版本发布' },
   { id: 'client', label: '客户端' },
   { id: 'signing', label: '签名公钥' },
-  { id: 'upload', label: 'Actions API Key' },
+  { id: 'upload', label: 'CI 上传密钥' },
   { id: 'settings', label: '项目设置' },
 ] as const
 

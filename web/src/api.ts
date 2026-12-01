@@ -5,6 +5,7 @@ const fallbackMessages: Record<string, string> = {
   setup_required: '请先创建管理员。',
   invalid_login: '账号或密码错误。',
   invalid_code: '验证码无效或已使用。',
+  invalid_ci_platform: 'CI 平台名称最多 40 个字符，不能包含控制字符，且仅适用于上传密钥。',
   not_found: '找不到该记录。',
   rate_limited: '请求过多，请稍后再试。',
   internal_error: '操作失败，请稍后重试。',

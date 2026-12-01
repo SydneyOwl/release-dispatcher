@@ -7,18 +7,19 @@ import (
 )
 
 type Activity struct {
-	ID        uint   `gorm:"primaryKey" json:"id"`
-	Project   string `gorm:"not null;index:activity_project,priority:1" json:"project"`
-	At        int64  `gorm:"not null;index;index:activity_project,priority:2" json:"at"`
-	Action    string `gorm:"not null" json:"action"`
-	Source    string `gorm:"not null" json:"source"`
-	Actor     string `gorm:"not null" json:"actor"`
-	ActorID   string `gorm:"not null;default:''" json:"actorId,omitempty"`
-	Subject   string `gorm:"not null" json:"subject"`
-	SubjectID string `gorm:"not null;default:''" json:"subjectId,omitempty"`
-	Tag       string `gorm:"not null;default:''" json:"tag,omitempty"`
-	Result    string `gorm:"not null" json:"result"`
-	Code      string `gorm:"not null;default:''" json:"code,omitempty"`
+	ID         uint   `gorm:"primaryKey" json:"id"`
+	Project    string `gorm:"not null;index:activity_project,priority:1" json:"project"`
+	At         int64  `gorm:"not null;index;index:activity_project,priority:2" json:"at"`
+	Action     string `gorm:"not null" json:"action"`
+	Source     string `gorm:"not null" json:"source"`
+	CIPlatform string `gorm:"not null;default:''" json:"ciPlatform,omitempty"`
+	Actor      string `gorm:"not null" json:"actor"`
+	ActorID    string `gorm:"not null;default:''" json:"actorId,omitempty"`
+	Subject    string `gorm:"not null" json:"subject"`
+	SubjectID  string `gorm:"not null;default:''" json:"subjectId,omitempty"`
+	Tag        string `gorm:"not null;default:''" json:"tag,omitempty"`
+	Result     string `gorm:"not null" json:"result"`
+	Code       string `gorm:"not null;default:''" json:"code,omitempty"`
 }
 
 type ActivityFilter struct {

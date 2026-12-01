@@ -89,6 +89,7 @@ export interface Release extends ReleaseReference {
   withdrawn: number | null
   withdrawalReason?: string
   source: 'web' | 'actions'
+  ciPlatform?: string
   check: CheckStatus
   draftRevision?: string
   signingFingerprint?: string
@@ -108,6 +109,7 @@ export interface Credential {
   id: string
   name: string
   note: string
+  ciPlatform?: string
   created: number
   lastUsed: number | null
   revoked: number | null
@@ -136,6 +138,7 @@ export interface Activity {
   at: number
   action: string
   source: 'web' | 'actions'
+  ciPlatform?: string
   actor: string
   actorId?: string
   subject: string
@@ -161,7 +164,7 @@ export const activityLabels: Record<string, string> = {
   release_published: '发布版本',
   release_withdrawn: '下架版本',
   credential_created: '创建凭据',
-  credential_edited: '编辑凭据备注',
+  credential_edited: '编辑凭据',
   credential_revoked: '撤销凭据',
   credential_hidden: '删除已撤销凭据',
   rotation_started: '开始轮换上传 Key',

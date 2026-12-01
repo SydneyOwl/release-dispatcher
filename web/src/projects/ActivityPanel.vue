@@ -65,7 +65,7 @@ const errors: Record<string, string> = {
               <a v-if="event.tag && (event.action !== 'artifact_rejected' || event.source === 'web')" :href="releaseLink(event.project, event.tag)">{{ event.subject }}</a>
               <span v-else :title="event.subjectId">{{ event.subject }}</span>
             </td>
-            <td role="cell" :data-label="t('来源和操作者')">{{ event.source === 'actions' ? 'GitHub Actions' : t('网页') }}<p class="muted" :title="event.actorId">{{ event.actor || t('管理员') }}</p></td>
+            <td role="cell" :data-label="t('来源和操作者')">{{ event.source === 'actions' ? event.ciPlatform || 'CI' : t('网页') }}<p class="muted" :title="event.actorId">{{ event.actor || t('管理员') }}</p></td>
             <td role="cell" :data-label="t('结果')">
               <span class="status" :class="event.result === 'success' ? 'good' : 'pending'">{{ event.result === 'success' ? t('成功') : t('已拒绝') }}</span>
               <p v-if="event.code" class="muted">{{ t(errors[event.code] ?? event.code) }}</p>

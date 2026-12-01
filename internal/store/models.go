@@ -50,6 +50,7 @@ type Credential struct {
 	Kind       string   `gorm:"not null;check:kind IN ('client', 'upload');index:credentials_project,priority:2" json:"-"`
 	Name       string   `gorm:"not null" json:"name"`
 	Note       string   `gorm:"not null;default:''" json:"note"`
+	CIPlatform string   `gorm:"not null;default:''" json:"ciPlatform,omitempty"`
 	LastUsed   *int64   `json:"lastUsed"`
 	ReplacesID string   `gorm:"not null;default:'';index" json:"replacesId,omitempty"`
 	Digest     []byte   `gorm:"not null;unique" json:"-"`
@@ -80,6 +81,7 @@ type Release struct {
 	Manifest           []byte   `json:"-"`
 	Signature          []byte   `json:"-"`
 	Source             string   `gorm:"not null" json:"source"`
+	CIPlatform         string   `gorm:"not null;default:''" json:"ciPlatform,omitempty"`
 
 	GitHubArtifact *GitHubArtifact `gorm:"serializer:json;type:text" json:"githubArtifact,omitempty"`
 }

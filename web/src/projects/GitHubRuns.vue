@@ -5,7 +5,7 @@ import { t } from '../i18n'
 import { date } from '../format'
 import type { GitHubArtifact, GitHubRun, RecentGitHubRuns } from './types'
 
-const props = defineProps<{ slug: string; artifact?: GitHubArtifact; releaseTag?: string; preview?: GitHubRun }>()
+const props = defineProps<{ slug: string; artifact?: GitHubArtifact; releaseTag?: string; preview?: GitHubRun; label?: string }>()
 const emit = defineEmits<{ settings: []; recentLoaded: [runs: RecentGitHubRuns]; loginRequired: [error: APIError] }>()
 const recent = ref<RecentGitHubRuns>()
 const run = ref<GitHubRun>()
@@ -90,7 +90,7 @@ onUnmounted(() => { mounted = false; clearTimeout(timer) })
 <template>
   <details v-if="artifact" class="github-release" @toggle="toggleRun">
     <summary>
-      GitHub Actions
+      {{ label ?? 'GitHub Actions' }}
       <span v-if="displayRun" class="status" :class="status(displayRun).style">{{ t(status(displayRun).label) }}</span>
     </summary>
     <div class="github-release-content">

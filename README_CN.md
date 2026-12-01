@@ -2,7 +2,7 @@
 
 [English](README.md) · 简体中文
 
-自托管的软件发布和更新服务。用网页或 GitHub Actions 发布产物，为设备提供带签名的更新清单，也能用分享链接分发指定版本。支持 Android、Kindle Voyage 以及 Windows、Linux 和 macOS。服务以单个容器部署，数据库和产物存放在 `/data`，各项目使用各自的凭据和签名密钥。
+自托管的软件发布和更新服务。用网页或 CI 平台发布产物，为设备提供带签名的更新清单，也能用分享链接分发指定版本。支持 Android、Kindle Voyage 以及 Windows、Linux 和 macOS。服务以单个容器部署，数据库和产物存放在 `/data`，各项目使用各自的凭据和签名密钥。
 
 - [部署与首次设置](#部署)
 - [建立项目和管理版本](#在后台建立项目)
@@ -119,7 +119,7 @@ docker compose exec dispatcher release-dispatcher gc-artifacts
 
 1. 登录后点 **新建项目**，先选平台，再选架构。所有项目均可在创建时上传 Lua 校验脚本。Android 和 Kindle Voyage 还可按需启用内置校验。
 2. 在 **签名公钥** 生成项目密钥对。签名私钥由服务加密保存。接入自动更新的客户端在构建时嵌入 **原始公钥（Base64）**，用于验证更新清单。
-3. 在 **客户端** 为每台设备签发 Client Key。在 **Actions API Key** 为每个工作流签发独立的上传凭据。凭据仅在创建时显示一次。
+3. 在 **客户端** 为每台设备签发 Client Key。在 **CI 上传密钥** 为每个 CI 工作流签发独立的上传密钥。凭据仅在创建时显示一次。
 4. 手动发版时，先在 **版本发布** 新建草稿，再在草稿详情上传产物、检查并确认发布。Kindle 和桌面项目由 Tag 自动计算构建号。Android 的 Tag 去掉前缀 `v` 后须与 APK 的 `versionName` 一致，构建号须与 APK 的 `versionCode` 一致。
 
 | 平台 | 架构 | 产物 |
@@ -132,7 +132,7 @@ docker compose exec dispatcher release-dispatcher gc-artifacts
 
 所有项目的网页和 CI 上传共用 **全局设置 → 产物上传** 的单文件上限，默认 128 MiB。
 
-桌面产物可从版本页或分享链接下载，下载时沿用上传的文件名。已发布版本的产物固定。仍在架的 Tag 以完全相同的产物从 Actions 重试时返回已有发布。
+桌面产物可从版本页或分享链接下载，下载时沿用上传的文件名。已发布版本的产物固定。仍在架的 Tag 以完全相同的产物从 CI 重试时返回已有发布。
 
 ### 项目总览和版本管理
 
@@ -192,13 +192,15 @@ return true
 
 单次读取上限同时适用于原始字节读取和 ZIP 条目解压。降低脚本文件上限后，超过新上限的已有脚本也需要缩小才能再次执行。
 
-### 设备凭据和 Actions Key 轮换
+### 设备凭据和 CI 上传密钥
 
 **客户端**显示凭据的用途、创建和撤销时间，以及最近一次成功检查更新的时间。服务返回无可用更新也算一次成功检查，每个凭据的记录最多每分钟更新一次。创建 Kindle 设备凭据后，可直接复制包含该凭据的 `calendar.conf` 更新配置。
 
-在 **Actions API Key** 对旧 Key 选择 **轮换**，创建并复制新 Key，更新工作流的 Secret。使用新 Key 成功上传后，刷新列表，从新 Key 的记录点击 **撤销旧 Key**。全新发布或服务接受的相同产物重试都算成功。Key 明文只在创建成功时显示一次。
+在 **CI 上传密钥** 新建或编辑密钥时，可选填 **CI 平台**。可以选择 GitHub Actions、GitLab CI、Jenkins 等常用名称，也可以自定义。发布记录和操作日志保留上传时记录的平台。未设置平台时，带 GitHub 运行信息的上传显示 **GitHub Actions**，其他 CI 上传显示 **CI**。各平台都使用同一个[上传接口](#接口)。
 
-已撤销的设备凭据和 Actions API Key 可点击 **删除**，从凭据列表隐藏。操作记录和 Key 轮换历史会保留。
+对旧密钥选择 **轮换** 来创建替换密钥。平台默认继承，也可以修改或清空。复制新密钥并更新 CI 平台中的机密变量。使用新 Key 成功上传后，刷新列表，从新 Key 的记录点击 **撤销旧 Key**。全新发布或服务接受的相同产物重试都算成功。Key 明文只在创建成功时显示一次。
+
+已撤销的设备凭据和 CI 上传密钥 可点击 **删除**，从凭据列表隐藏。操作记录和 Key 轮换历史会保留。
 
 ### 撤销签名密钥
 
@@ -210,11 +212,11 @@ return true
 
 在 **版本发布** 选中对应 Tag，点击 **立即下架**，查看下架后设备可检查到的版本，填写可选的原因并确认。确认后，新的更新检查会返回构建号最高的仍在架版本。所有版本均下架时，检查返回 204。设备请求下载已下架的产物会收到 404。管理员仍可在后台查看发布记录并下载产物排查问题。
 
-已下架的 Tag 和构建号保留，GitHub Actions 重跑同一 Tag 会返回 409。已安装该版本的设备需要发布更高构建号才能继续更新。已经开始的传输和设备本地已有的产物仍由设备处理。
+已下架的 Tag 和构建号保留，CI 重试同一 Tag 会返回 409。已安装该版本的设备需要发布更高构建号才能继续更新。已经开始的传输和设备本地已有的产物仍由设备处理。
 
 ## 操作记录
 
-侧栏的 **操作记录** 可以按项目标识、操作和日期筛选。页面列出操作时间、对象、来源、操作者和结果。Actions 发版使用上传凭据的名称和 ID 标识操作者。记录包括发版、产物校验拒绝、下架、凭据轮换和撤销、签名密钥变更及项目设置修改。记录不保存凭据明文或私钥。
+侧栏的 **操作记录** 可以按项目标识、操作和日期筛选。页面列出操作时间、对象、来源、操作者和结果。CI 发版使用上传密钥的名称和 ID 标识操作者。记录包括发版、产物校验拒绝、下架、凭据轮换和撤销、签名密钥变更及项目设置修改。记录不保存凭据明文或私钥。
 
 使用时间和操作记录从启用此功能时开始收集。之前生成但仍生效的签名密钥可以查看当前指纹，生成时间可能显示为暂无记录。
 
@@ -229,7 +231,7 @@ return true
 | Kindle Voyage | `release-kv-app.yml` | `kv-app-v` |
 | Android | `android-release.yml` | `android-v` |
 
-发布记录的 **来源** 列可展开对应的 GitHub Actions 运行和提交，版本详情也可展开查看。RD 按上传脚本记录的仓库、运行 ID 和重跑次数关联产物。尚无对应发布的近期运行集中在发布记录底部的折叠区，运行中的任务约每 30 秒刷新。较早且未记录运行信息的版本仍显示原发布来源。
+发布记录的 **来源** 列可展开对应的 GitHub Actions 运行和提交，版本详情也可展开查看。RD 按上传脚本记录的仓库、运行 ID 和重跑次数关联产物。尚无对应发布的近期运行集中在发布记录底部的折叠区，运行中的任务约每 30 秒刷新。没有平台标签和 GitHub 运行信息的 CI 发布显示 **CI**。
 
 ### 升级服务镜像
 
@@ -250,7 +252,7 @@ return true
     artifact: dist/app.zip
 ```
 
-`origin` 填 Release Dispatcher 的 HTTPS origin，`project` 填项目标识，`upload_key` 使用项目后台签发的 Actions API Key。`tag` 使用 `vMAJOR.MINOR.PATCH`。`artifact` 支持绝对路径或相对调用方 GitHub 工作区的路径。Android APK 还需传 `build`，其值必须与 APK 的 `versionCode` 一致。
+`origin` 填 Release Dispatcher 的 HTTPS origin，`project` 填项目标识，`upload_key` 使用项目后台签发的 CI 上传密钥。`tag` 使用 `vMAJOR.MINOR.PATCH`。`artifact` 支持绝对路径或相对调用方 GitHub 工作区的路径。Android APK 还需传 `build`，其值必须与 APK 的 `versionCode` 一致。
 
 先推送本项目到 GitHub，并发布包含 `action.yml` 的 `v1` 标签，再推送或运行引用该标签的客户端工作流。如果本项目使用私有仓库，需在 **Settings → Actions → General → Access** 授权调用方仓库访问，并确认调用方的 Actions 策略允许使用此 Action。`v1` 用于 Action，构建服务镜像时使用 `release-dispatcher-vMAJOR.MINOR.PATCH`。
 
@@ -265,8 +267,8 @@ Owl Assistant 的 Kindle 和 Android 工作流在客户端源码所在仓库构�
 | Variables | `KINDLE_UPDATE_PUBLIC_KEY` | Kindle 项目的原始公钥（Base64） |
 | Variables | `ANDROID_UPDATE_PROJECT` | Android 项目标识 |
 | Variables | `ANDROID_UPDATE_PUBLIC_KEY` | Android 项目的原始公钥（Base64） |
-| Secrets | `KINDLE_UPDATE_UPLOAD_KEY` | Kindle 项目的 Actions API Key |
-| Secrets | `ANDROID_UPDATE_UPLOAD_KEY` | Android 项目的 Actions API Key |
+| Secrets | `KINDLE_UPDATE_UPLOAD_KEY` | Kindle 项目的 CI 上传密钥 |
+| Secrets | `ANDROID_UPDATE_UPLOAD_KEY` | Android 项目的 CI 上传密钥 |
 
 推送 `kv-app-vMAJOR.MINOR.PATCH` 或 `android-vMAJOR.MINOR.PATCH` 发版。Android 继续使用[现有的 APK 签名配置](https://github.com/SydneyOwl/owl-assistant/blob/master/docs/android-release.md)，工作流运行编号继续用作 `versionCode`。
 
@@ -283,7 +285,7 @@ Kindle 的 `calendar.conf` 中，`url` 和 `client_key` 对应 Calendar，`updat
 - `GET /api/v1/projects/{project}/latest` 返回 Base64 编码的签名清单和 Ed25519 签名。项目没有在架版本时返回 204。
 - `GET /api/v1/projects/{project}/releases/{build}/artifact` 下载指定在架构建的产物。
 
-Actions 使用 `Authorization: Bearer <API Key>` 和 `Content-Type: application/octet-stream`，向 `POST /api/v1/projects/{project}/releases/{tag}` 上传产物并发布。Android 请求另传 `X-Release-Build`。可用 `X-Artifact-Filename` 提供百分号编码的 UTF-8 文件名。Owl Assistant 的两个工作流使用本项目的发布 Action。
+CI 平台使用 `Authorization: Bearer <API Key>` 和 `Content-Type: application/octet-stream`，向 `POST /api/v1/projects/{project}/releases/{tag}` 上传产物并发布。Android 请求另传 `X-Release-Build`。可用 `X-Artifact-Filename` 提供百分号编码的 UTF-8 文件名。Owl Assistant 的两个工作流使用本项目的发布 Action。
 
 后台下架接口为 `POST /api/admin/projects/{project}/releases/{tag}/withdraw`，需要管理员会话及同源 `Origin`。重复请求返回同一条下架记录。
 

@@ -20,7 +20,7 @@ interface TotpSetup { secret: string; image: string }
 type Feedback = string | Error | (() => string)
 
 const tabActions: Record<Tab, string> = {
-  releases: '新建草稿', client: '新建客户端', signing: '生成密钥对', upload: '创建 API Key', settings: '编辑设置',
+  releases: '新建草稿', client: '新建客户端', signing: '生成密钥对', upload: '创建上传密钥', settings: '编辑设置',
 }
 const titles: Record<Mode, string> = {
   project: '新建项目', verification: '编辑项目设置', tag: '新建 Tag', artifact: '上传产物', publish: '确认发布', withdraw: '下架版本', notes: '编辑草稿说明', deleteDraft: '删除草稿',
@@ -90,6 +90,7 @@ const modalBusy = ref(false)
 const modalError = ref<Feedback>('')
 const formName = ref('')
 const credentialNote = ref('')
+const credentialPlatform = ref('')
 const formSlug = ref('')
 const formTarget = ref<Target>('kindle-voyage')
 const formPlatform = computed<Platform>({
@@ -135,6 +136,7 @@ let uploadCancellation: AbortController | undefined
 
 const basePath = computed(() => `/projects/${route.value.slug}`)
 const credentialKind = computed(() => tab.value === 'upload' ? 'upload' : 'client')
+const editingUploadCredential = computed(() => mode.value === 'credentialNote' && credentialKind.value === 'upload')
 const selectedPlatform = computed(() => selected.value && targets[selected.value.target].platform)
 const selectedArtifact = computed(() => selectedPlatform.value ? platforms[selectedPlatform.value] : null)
 const artifactUploadMiB = computed(() => serverSettings.value?.values.desktopUploadMiB)
@@ -143,7 +145,7 @@ const credentialHint = computed(() => {
   if (!target) return ''
   if (tab.value === 'upload') {
     const name = `${updateVariablePrefix(target)}_UPDATE_UPLOAD_KEY`
-    return t('保存为 GitHub Actions Secret {name}。', { name })
+    return t('将密钥保存在 CI 平台的机密变量中。GitHub Actions 使用 Secret {name}。', { name })
   }
   if (target === 'android-arm64') return t('到 Android 启动页的齿轮「凭据设置」保存此凭据。')
   if (target === 'kindle-voyage') return t('将此凭据填入 Kindle calendar.conf 的 update_client_key。')
@@ -452,6 +454,7 @@ function resetDialog() {
   modalError.value = ''
   visibleKey.value = ''
   credentialNote.value = ''
+  credentialPlatform.value = ''
   isRotation.value = false
   confirmProject.value = ''
   signingImpact.value = null
@@ -505,7 +508,10 @@ function open(value: Mode, credential?: Credential) {
   formNotes.value = value === 'notes' ? detail.value?.notes ?? '' : ''
   selectedCredential.value = credential ?? null
   if (credential && value === 'rotate') formName.value = t('{name}（新）', { name: credential.name.slice(0, 70) })
-  if (credential && (value === 'credentialNote' || value === 'rotate')) credentialNote.value = credential.note
+  if (credential && (value === 'credentialNote' || value === 'rotate')) {
+    credentialNote.value = credential.note
+    credentialPlatform.value = credential.ciPlatform ?? ''
+  }
   percentage.value = 0
   mode.value = value
   notice.value = ''
@@ -653,6 +659,9 @@ async function saveModal() {
   const base = basePath.value
   const version = detail.value
   const credentialPath = `${base}/credentials/${credentialKind.value}`
+  const platform = credentialPlatform.value.trim()
+  const ciPlatform = credentialKind.value === 'upload' && platform !== (selectedCredential.value?.ciPlatform ?? '')
+    ? platform : undefined
   const scriptFile = formConfigureScript.value ? formScriptFile.value : undefined
   const verification = {
     verifyArtifacts: platforms[formPlatform.value].builtin && formVerifyArtifacts.value,
@@ -758,7 +767,7 @@ async function saveModal() {
       case 'credential': {
         isRotation.value = mode.value === 'rotate'
         const created = await request<Credential & { key: string }>(credentialPath, 'POST', {
-          name: formName.value, note: credentialNote.value, replacesId: isRotation.value ? selectedCredential.value?.id : undefined,
+          name: formName.value, note: credentialNote.value, ciPlatform, replacesId: isRotation.value ? selectedCredential.value?.id : undefined,
         })
         visibleKey.value = created.key
         mode.value = 'value'
@@ -767,9 +776,9 @@ async function saveModal() {
       }
       case 'credentialNote':
         if (!selectedCredential.value) return
-        await request(`${credentialPath}/${selectedCredential.value.id}`, 'PUT', { note: credentialNote.value })
+        await request(`${credentialPath}/${selectedCredential.value.id}`, 'PUT', { note: credentialNote.value, ciPlatform })
         await loadWorkspace()
-        message = '凭据备注已保存。'
+        message = editingUploadCredential.value ? '上传密钥设置已保存。' : '凭据备注已保存。'
         break
       case 'completeRotation':
         if (!selectedCredential.value) return
@@ -957,7 +966,7 @@ async function saveModal() {
   </div>
 
   <dialog ref="dialog" aria-labelledby="dialog-title" @close="resetDialog" @cancel="(modalBusy || mode === 'value') && $event.preventDefault()">
-    <div class="dialog-head"><h2 id="dialog-title">{{ t(mode === 'credential' ? tabActions[tab] : titles[mode]) }}</h2><button type="button" class="quiet" :disabled="modalBusy" :aria-label="t('关闭')" @click="close">×</button></div>
+    <div class="dialog-head"><h2 id="dialog-title">{{ t(mode === 'credential' ? tabActions[tab] : editingUploadCredential ? '编辑上传密钥' : titles[mode]) }}</h2><button type="button" class="quiet" :disabled="modalBusy" :aria-label="t('关闭')" @click="close">×</button></div>
     <form @submit.prevent="saveModal">
       <fieldset :disabled="modalBusy" class="dialog-form">
         <template v-if="mode === 'project' || mode === 'verification'">
@@ -1053,6 +1062,21 @@ async function saveModal() {
           <p v-if="mode === 'rotate'">{{ t('先为「{name}」创建替换 Key，旧 Key 会继续生效。', { name: selectedCredential?.name ?? '' }) }}</p>
           <p v-else-if="mode === 'credentialNote'">{{ selectedCredential?.name }}</p>
           <label v-if="mode !== 'credentialNote'">{{ t('名称') }}<input v-model="formName" :placeholder="tab === 'client' ? t('例如 书桌 Kindle') : t('例如 android-release')" maxlength="80" required></label>
+          <template v-if="credentialKind === 'upload'">
+            <label>{{ t('CI 平台（可选）') }}
+              <input v-model="credentialPlatform" type="text" list="credential-ci-platforms" maxlength="80"
+                     aria-describedby="credential-ci-platform-hint">
+            </label>
+            <datalist id="credential-ci-platforms">
+              <option value="GitHub Actions"></option>
+              <option value="GitLab CI"></option>
+              <option value="Jenkins"></option>
+              <option value="Azure Pipelines"></option>
+              <option value="CircleCI"></option>
+              <option value="Buildkite"></option>
+            </datalist>
+            <p id="credential-ci-platform-hint" class="muted">{{ t('可选择或填写平台名称，最多 40 个字符。平台会显示在发布记录和操作日志的来源栏。') }}</p>
+          </template>
           <label>{{ t('用途备注（可选）') }}<textarea v-model="credentialNote" rows="3" maxlength="240"></textarea></label>
           <p v-if="mode === 'credential'" class="muted">{{ t('项目 {project} · {scope}', { project: selected?.slug ?? '', scope: t(tab === 'client' ? '仅检查和下载' : '仅上传和发布') }) }}</p>
         </template>
@@ -1085,8 +1109,8 @@ async function saveModal() {
         <template v-else-if="mode === 'value'">
           <p>{{ t('凭据只在创建时显示一次。关闭前请复制并妥善保存。') }}</p>
           <p class="muted">{{ credentialHint }}</p>
-          <p v-if="isRotation" class="muted">{{ t('更新工作流 Secret 后运行上传。成功后回到列表刷新，从新 Key 的记录撤销旧 Key。') }}</p>
-          <label>{{ tab === 'client' ? 'Client Key' : 'API Key' }}<input :value="visibleKey" readonly spellcheck="false"></label>
+          <p v-if="isRotation" class="muted">{{ t('更新 CI 中的密钥并运行上传。成功后回到列表刷新，从新 Key 的记录撤销旧 Key。') }}</p>
+          <label>{{ tab === 'client' ? 'Client Key' : t('上传密钥') }}<input :value="visibleKey" readonly spellcheck="false"></label>
           <label v-if="kindleClientConfig">{{ t('Kindle 配置') }}<textarea :value="kindleClientConfig" rows="3" readonly spellcheck="false"></textarea></label>
           <div class="actions">
             <button type="button" class="outline" @click="copy(visibleKey, 'key')">{{ copied === 'key' ? t('已复制') : t('复制凭据') }}</button>
@@ -1134,7 +1158,7 @@ async function saveModal() {
           {{ t(modalBusy ? '处理中…' : ({
             project: '创建项目', verification: '保存设置', tag: '创建草稿', artifact: '上传产物', publish: '确认发布', withdraw: '确认下架', notes: '保存说明', deleteDraft: '确认删除',
             deleteProject: '确认删除', archiveProject: '确认归档', restoreProject: '确认恢复',
-            credential: '创建', credentialNote: '保存备注', rotate: '创建新 Key', completeRotation: '撤销旧 Key', revoke: '确认撤销', sign: '生成密钥对', revokeSigning: '确认撤销密钥', security: account?.totp ? '关闭两步验证' : '启用两步验证', password: '修改密码',
+            credential: '创建', credentialNote: editingUploadCredential ? '保存设置' : '保存备注', rotate: '创建新 Key', completeRotation: '撤销旧 Key', revoke: '确认撤销', sign: '生成密钥对', revokeSigning: '确认撤销密钥', security: account?.totp ? '关闭两步验证' : '启用两步验证', password: '修改密码',
           })[mode]) }}
         </button>
       </div>
