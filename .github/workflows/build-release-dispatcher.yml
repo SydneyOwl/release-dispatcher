@@ -1,0 +1,81 @@
+name: build-release-dispatcher
+
+on:
+  push:
+    tags: ['release-dispatcher-v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '镜像 tag（例如 test-001）'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: github.event_name == 'workflow_dispatch' || github.event.created
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Compute image tags
+        id: meta
+        env:
+          MANUAL_TAG: ${{ inputs.tag }}
+          IMAGE: sydneymrcat/release-dispatcher
+        run: |
+          cache_tag=buildcache
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            if [[ "$MANUAL_TAG" == "$cache_tag" ]]; then
+              echo "::error::The $cache_tag tag is reserved for the build cache."
+              exit 1
+            fi
+            if [[ ! "$MANUAL_TAG" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then
+              echo '::error::Enter a valid Docker image tag.'
+              exit 1
+            fi
+            tags="$IMAGE:$MANUAL_TAG"
+          else
+            version="${GITHUB_REF_NAME#release-dispatcher-}"
+            if [[ ! "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && ! "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-[A-Za-z0-9_.-]+$ ]]; then
+              echo '::error::Use release-dispatcher-v1.2.3 or release-dispatcher-v1.2.3-rc.1.'
+              exit 1
+            fi
+            if (( ${#version} > 128 )); then
+              echo '::error::Docker image tags are limited to 128 characters.'
+              exit 1
+            fi
+            tags="$IMAGE:$version"
+            if [[ "$version" != *-* ]]; then
+              tags+=",$IMAGE:latest"
+            fi
+          fi
+          printf 'tags=%s\ncache_ref=%s:%s\n' "$tags" "$IMAGE" "$cache_tag" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Login to Docker Hub
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build and push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64, linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          cache-from: type=registry,ref=${{ steps.meta.outputs.cache_ref }}
+          cache-to: type=registry,ref=${{ steps.meta.outputs.cache_ref }},mode=max,ignore-error=true

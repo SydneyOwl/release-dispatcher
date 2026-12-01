@@ -1,0 +1,24 @@
+name: release-dispatcher
+
+services:
+  dispatcher:
+    image: sydneymrcat/release-dispatcher:latest
+    build: .
+    environment:
+      UPDATE_ORIGIN: ${UPDATE_ORIGIN:-http://localhost:8088}
+      UPDATE_TRUSTED_PROXY_CIDR: ${UPDATE_TRUSTED_PROXY_CIDR:-}
+    ports:
+      - "127.0.0.1:8088:8080"
+    volumes:
+      - dispatcher-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+volumes:
+  dispatcher-data:

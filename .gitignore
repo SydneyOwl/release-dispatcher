@@ -1,0 +1,8 @@
+/data/
+/release-dispatcher
+/secrets/
+/release-dispatcher.exe
+.env
+.env.*
+!.env.example
+/rd-backup.tar

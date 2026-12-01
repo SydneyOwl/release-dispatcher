@@ -1,0 +1,299 @@
+package httpapi
+
+import (
+	"context"
+	"encoding/base64"
+	"errors"
+	"net/http"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/SydneyOwl/release-dispatcher/internal/store"
+)
+
+func validKind(kind string) bool { return kind == "client" || kind == "upload" }
+
+func (a *app) listCredentials(w http.ResponseWriter, r *http.Request) {
+	p, ok := a.project(w, r)
+	if !ok {
+		return
+	}
+	kind := r.PathValue("kind")
+	if !validKind(kind) {
+		notFound(w)
+		return
+	}
+	status := r.URL.Query().Get("status")
+	if !oneOf(status, "", "active", "revoked") {
+		problem(w, 400, "invalid_filters", "请检查凭据状态。")
+		return
+	}
+	ctx := r.Context()
+	offset := pageOffset(r)
+	items, err := a.db.Credentials(ctx, p.Slug, kind, status, offset, 51)
+	if err != nil {
+		internal(w, err)
+		return
+	}
+	var predecessors, active []string
+	if kind == "upload" {
+		for _, credential := range items {
+			if credential.ReplacesID != "" {
+				predecessors = append(predecessors, credential.ReplacesID)
+			}
+			if credential.Revoked == nil {
+				active = append(active, credential.ID)
+			}
+		}
+	}
+	previous, err := a.db.RotationPredecessors(ctx, p.Slug, predecessors)
+	if err != nil {
+		internal(w, err)
+		return
+	}
+	replacements, err := a.db.ActiveReplacements(ctx, p.Slug, active)
+	if err != nil {
+		internal(w, err)
+		return
+	}
+	type row struct {
+		store.Credential
+		ReplacesName    string `json:"replacesName,omitempty"`
+		RotationPending bool   `json:"rotationPending,omitempty"`
+		ReplacementName string `json:"replacementName,omitempty"`
+		ReplacementUsed bool   `json:"replacementUsed,omitempty"`
+	}
+	results := make([]row, 0, len(items))
+	for _, credential := range items {
+		item := row{Credential: credential}
+		if old, ok := previous[credential.ReplacesID]; ok {
+			item.ReplacesName = old.Name
+			item.RotationPending = credential.Revoked == nil && old.Revoked == nil
+		}
+		if replacement, ok := replacements[credential.ID]; ok {
+			item.ReplacementName = replacement.Name
+			item.ReplacementUsed = replacement.LastUsed != nil
+		}
+		results = append(results, item)
+	}
+	writePage(w, results, offset)
+}
+
+func validNote(note string) bool {
+	return utf8.RuneCountInString(note) <= 240 && !strings.ContainsRune(note, 0)
+}
+
+func credentialActivity(credential store.Credential, action string) store.Activity {
+	event := webActivity(credential.Project, action, credential.Name)
+	event.SubjectID = credential.ID
+	return event
+}
+
+func (a *app) createCredential(w http.ResponseWriter, r *http.Request) {
+	p, ok := a.project(w, r)
+	if !ok {
+		return
+	}
+	kind := r.PathValue("kind")
+	if !validKind(kind) {
+		notFound(w)
+		return
+	}
+	var input struct{ Name, Note, ReplacesID string }
+	if !decodeJSON(w, r, &input) {
+		return
+	}
+	name, note := strings.TrimSpace(input.Name), strings.TrimSpace(input.Note)
+	if !validName(name) {
+		problem(w, 400, "invalid_name", "名称应为 1–80 个字符。")
+		return
+	}
+	if !validNote(note) || (input.ReplacesID != "" && kind != "upload") {
+		problem(w, 400, "invalid_credential", "请检查备注（最多 240 个字符）及凭据类型。")
+		return
+	}
+	key := newToken()
+	credential := store.Credential{
+		ID: base64.RawURLEncoding.EncodeToString(randomBytes(18)), Project: p.Slug, Kind: kind,
+		Name: name, Note: note, Digest: digestToken(key), Created: time.Now().Unix(), ReplacesID: input.ReplacesID,
+	}
+	ctx := r.Context()
+	err := a.db.Transaction(ctx, func(tx *store.Store) error {
+		action := "credential_created"
+		if input.ReplacesID != "" {
+			old, err := tx.Credential(ctx, p.Slug, kind, input.ReplacesID)
+			if err != nil {
+				return err
+			}
+			if old.Revoked != nil {
+				return issue(409, "credential_revoked", "只能轮换生效中的凭据。")
+			}
+			if old.ReplacesID != "" {
+				predecessor, err := tx.Credential(ctx, p.Slug, kind, old.ReplacesID)
+				if err != nil {
+					return err
+				}
+				if predecessor.Revoked == nil {
+					return issue(409, "rotation_pending", "请先完成此 Key 的当前轮换。")
+				}
+			}
+			if _, err := tx.ActiveReplacement(ctx, p.Slug, old.ID); !errors.Is(err, store.ErrNotFound) {
+				if err != nil {
+					return err
+				}
+				return issue(409, "rotation_pending", "此凭据已有替换 Key，请在新 Key 的记录中继续轮换。")
+			}
+			action = "rotation_started"
+		}
+		if err := tx.CreateCredential(ctx, credential); err != nil {
+			return err
+		}
+		return tx.AddActivity(ctx, credentialActivity(credential, action))
+	})
+	if err != nil {
+		report(w, err)
+		return
+	}
+	jsonResponse(w, 201, struct {
+		store.Credential
+		Key string `json:"key"`
+	}{credential, key})
+}
+
+func (a *app) editCredential(w http.ResponseWriter, r *http.Request) {
+	var input struct{ Note string }
+	if !decodeJSON(w, r, &input) {
+		return
+	}
+	note := strings.TrimSpace(input.Note)
+	if !validNote(note) {
+		problem(w, 400, "invalid_note", "备注最多 240 个字符。")
+		return
+	}
+	ctx := r.Context()
+	err := a.db.Transaction(ctx, func(tx *store.Store) error {
+		credential, err := tx.Credential(ctx, r.PathValue("project"), r.PathValue("kind"), r.PathValue("id"))
+		if err != nil {
+			return err
+		}
+		if credential.HiddenAt != nil {
+			return store.ErrNotFound
+		}
+		if credential.Note == note {
+			return nil
+		}
+		credential.Note = note
+		if err := tx.UpdateCredentialNote(ctx, credential); err != nil {
+			return err
+		}
+		return tx.AddActivity(ctx, credentialActivity(credential, "credential_edited"))
+	})
+	if err != nil {
+		report(w, err)
+		return
+	}
+	w.WriteHeader(204)
+}
+
+func (a *app) revokeCredential(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	err := a.db.Transaction(ctx, func(tx *store.Store) error {
+		credential, err := tx.Credential(ctx, r.PathValue("project"), r.PathValue("kind"), r.PathValue("id"))
+		if err != nil || credential.Revoked != nil {
+			return err
+		}
+		return revokeWithActivity(ctx, tx, credential, "credential_revoked")
+	})
+	if err != nil {
+		report(w, err)
+		return
+	}
+	w.WriteHeader(204)
+}
+
+func (a *app) hideCredential(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	err := a.db.Transaction(ctx, func(tx *store.Store) error {
+		credential, err := tx.Credential(ctx, r.PathValue("project"), r.PathValue("kind"), r.PathValue("id"))
+		if err != nil || credential.HiddenAt != nil {
+			return err
+		}
+		if credential.Revoked == nil {
+			return issue(409, "credential_active", "请先撤销凭据再删除。")
+		}
+		event := credentialActivity(credential, "credential_hidden")
+		if err := tx.HideCredential(ctx, credential, event.At); err != nil {
+			return err
+		}
+		return tx.AddActivity(ctx, event)
+	})
+	if err != nil {
+		report(w, err)
+		return
+	}
+	w.WriteHeader(204)
+}
+
+func revokeWithActivity(ctx context.Context, tx *store.Store, credential store.Credential, action string) error {
+	event := credentialActivity(credential, action)
+	if err := tx.RevokeCredential(ctx, credential.Project, credential.Kind, credential.ID, event.At); err != nil {
+		return err
+	}
+	return tx.AddActivity(ctx, event)
+}
+
+func (a *app) completeRotation(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	err := a.db.Transaction(ctx, func(tx *store.Store) error {
+		project := r.PathValue("project")
+		next, err := tx.Credential(ctx, project, "upload", r.PathValue("id"))
+		if err != nil {
+			return err
+		}
+		if next.ReplacesID == "" || next.Revoked != nil {
+			return issue(409, "rotation_unavailable", "没有可完成的轮换。")
+		}
+		old, err := tx.Credential(ctx, project, "upload", next.ReplacesID)
+		if err != nil || old.Revoked != nil {
+			return err
+		}
+		if next.LastUsed == nil {
+			return issue(409, "replacement_unused", "新 Key 尚未成功上传，请先验证工作流。")
+		}
+		return revokeWithActivity(ctx, tx, old, "rotation_completed")
+	})
+	if err != nil {
+		report(w, err)
+		return
+	}
+	w.WriteHeader(204)
+}
+
+func (a *app) authorizeProject(w http.ResponseWriter, r *http.Request, kind string) (project, store.Credential, []byte, bool) {
+	token := bearer(r)
+	if token == "" {
+		invalidKey(w)
+		return project{}, store.Credential{}, nil, false
+	}
+	ctx := r.Context()
+	slug := r.PathValue("project")
+	digest := digestToken(token)
+	credential, err := a.db.ActiveCredential(ctx, slug, kind, digest)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		invalidKey(w)
+	case err != nil:
+		internal(w, err)
+	}
+	if err != nil {
+		return project{}, store.Credential{}, nil, false
+	}
+	p, err := a.db.Project(ctx, slug)
+	if errors.Is(err, store.ErrNotFound) {
+		invalidKey(w)
+	} else if err != nil {
+		internal(w, err)
+	}
+	return p, credential, digest, err == nil
+}

@@ -1,0 +1,24 @@
+name: Publish to Release Dispatcher
+description: Upload an artifact and publish a version in Release Dispatcher
+inputs:
+  origin:
+    description: HTTPS origin of the Release Dispatcher service
+    required: true
+  project:
+    description: Release Dispatcher project ID
+    required: true
+  upload_key:
+    description: Actions API key for the project
+    required: true
+  tag:
+    description: Release version tag in vMAJOR.MINOR.PATCH format
+    required: true
+  artifact:
+    description: Absolute artifact path or path relative to the GitHub workspace
+    required: true
+  build:
+    description: Android versionCode when publishing an APK
+    required: false
+runs:
+  using: node24
+  main: scripts/publish.mjs
