@@ -617,6 +617,9 @@ func artifactDownloadName(p project, v release) string {
 	if v.ArtifactName != "" {
 		return v.ArtifactName
 	}
+	if target.Platform == "esp32" {
+		return p.Slug + "-" + v.Tag + ".bin"
+	}
 	return p.Slug + "-" + v.Tag + "-" + p.Target
 }
 

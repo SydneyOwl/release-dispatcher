@@ -7,10 +7,16 @@ export const platforms = {
   linux: { name: 'Linux', icon: 'L', ...desktopArtifact },
   macos: { name: 'macOS', icon: 'M', ...desktopArtifact },
   android: { name: 'Android', icon: 'A', artifact: 'APK', accept: '.apk', builtin: true, verification: '校验 APK 的包名、架构、版本和签名证书。' },
+  esp32: { name: 'ESP32', icon: 'E', artifact: '应用固件 .bin', accept: '.bin', builtin: true, verification: '校验 ESP32 应用镜像、芯片型号、分段、校验和及附带的 SHA-256。' },
 } as const
 export type Platform = keyof typeof platforms
 
-export const architectures = { x64: 'x64', arm64: 'ARM64', armv7: 'ARMv7', x86: 'x86' } as const
+export const architectures = {
+  x64: 'x64', arm64: 'ARM64', armv7: 'ARMv7', x86: 'x86',
+  esp32: 'ESP32', 'esp32-s2': 'ESP32-S2', 'esp32-s3': 'ESP32-S3',
+  'esp32-c2': 'ESP32-C2', 'esp32-c3': 'ESP32-C3', 'esp32-c5': 'ESP32-C5',
+  'esp32-c6': 'ESP32-C6', 'esp32-c61': 'ESP32-C61', 'esp32-h2': 'ESP32-H2', 'esp32-p4': 'ESP32-P4',
+} as const
 export const targets = {
   'kindle-voyage': { platform: 'kindle', arch: 'armv7' },
   'win-x64': { platform: 'windows', arch: 'x64' },
@@ -23,6 +29,16 @@ export const targets = {
   'android-arm': { platform: 'android', arch: 'armv7' },
   'android-x64': { platform: 'android', arch: 'x64' },
   'android-x86': { platform: 'android', arch: 'x86' },
+  esp32: { platform: 'esp32', arch: 'esp32' },
+  'esp32-s2': { platform: 'esp32', arch: 'esp32-s2' },
+  'esp32-s3': { platform: 'esp32', arch: 'esp32-s3' },
+  'esp32-c2': { platform: 'esp32', arch: 'esp32-c2' },
+  'esp32-c3': { platform: 'esp32', arch: 'esp32-c3' },
+  'esp32-c5': { platform: 'esp32', arch: 'esp32-c5' },
+  'esp32-c6': { platform: 'esp32', arch: 'esp32-c6' },
+  'esp32-c61': { platform: 'esp32', arch: 'esp32-c61' },
+  'esp32-h2': { platform: 'esp32', arch: 'esp32-h2' },
+  'esp32-p4': { platform: 'esp32', arch: 'esp32-p4' },
 } as const satisfies Record<string, { platform: Platform; arch: keyof typeof architectures }>
 export type Target = keyof typeof targets
 export const targetIDs = Object.keys(targets) as Target[]
@@ -30,6 +46,7 @@ export const targetIDs = Object.keys(targets) as Target[]
 export function targetLabel(target: Target) {
   const { platform, arch } = targets[target]
   const name = platforms[platform].name
+  if (platform === 'esp32') return architectures[arch]
   return platform === 'kindle' ? name : `${name} ${architectures[arch]}`
 }
 

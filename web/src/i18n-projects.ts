@@ -1,4 +1,13 @@
 export const enProjects: Record<string, string> = {
+  "应用固件 .bin": "Application firmware .bin",
+  "芯片型号": "Chip model",
+  "设备当前构建号": "Current device build",
+  "校验 ESP32 应用镜像、芯片型号、分段、校验和及附带的 SHA-256。": "Verifies the ESP32 application image, chip model, segments, checksum, and appended SHA-256.",
+  "使用 Arduino HTTPUpdate 或 ESP-IDF esp_https_ota，通过 HTTPS 拉取应用固件。设备须配置 OTA 分区。": "Use Arduino HTTPUpdate or ESP-IDF esp_https_ota to fetch application firmware over HTTPS. The device needs OTA partitions.",
+  "构建号 = 主版本 × 1000000 + 次版本 × 1000 + 补丁版本；无更高版本时返回 304。": "Build = major × 1000000 + minor × 1000 + patch. Returns 304 when no higher build is available.",
+  "直连 OTA 使用 HTTPS 认证服务器；需要验证 Ed25519 清单的客户端可使用 latest 接口。": "Direct OTA authenticates the server over HTTPS. Clients that verify Ed25519 manifests can use the latest endpoint.",
+  "ESP32 应用固件格式或校验和无效": "Invalid ESP32 application image or checksum",
+  "ESP32 芯片型号不匹配": "ESP32 chip model does not match",
   "、": ", ",
   "‹ 返回版本列表": "‹ Back to releases",
   "{available} 在架 · {withdrawn} 已下架": "{available} available · {withdrawn} withdrawn",

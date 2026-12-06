@@ -134,6 +134,7 @@ func (a *app) routes(web string) http.Handler {
 
 	mux.HandleFunc("POST /api/v1/projects/{project}/releases/{tag}", a.publishCI)
 	mux.HandleFunc("GET /api/v1/projects/{project}/latest", a.latest)
+	mux.HandleFunc("GET /api/v1/projects/{project}/ota", a.esp32OTA)
 	mux.HandleFunc("GET /api/v1/projects/{project}/releases/{build}/artifact", a.download)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) { notFound(w) })
 

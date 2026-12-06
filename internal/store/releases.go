@@ -136,6 +136,10 @@ func (s *Store) LatestAvailable(ctx context.Context, project string) (Release, e
 	return s.latestAvailable(ctx, project, "", "Manifest", "Signature")
 }
 
+func (s *Store) LatestAvailableArtifact(ctx context.Context, project string) (Release, error) {
+	return s.latestAvailable(ctx, project, "", "Tag", "Build", "Digest", "MD5", "Size", "Published", "ArtifactName")
+}
+
 func (s *Store) NextAvailable(ctx context.Context, project, excludeTag string) (Release, error) {
 	return s.latestAvailable(ctx, project, excludeTag, "Tag", "Build", "Published")
 }

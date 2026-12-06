@@ -17,7 +17,7 @@ import (
 
 func builtinAvailable(p project) bool {
 	target, _ := store.LookupReleaseTarget(p.Target)
-	return target.Platform == "kindle" || target.Platform == "android"
+	return target.Platform == "kindle" || target.Platform == "android" || target.Platform == "esp32"
 }
 
 func usesBuiltinCheck(p project, manual bool) bool {
@@ -95,6 +95,8 @@ func verifyBuiltinArtifact(ctx context.Context, p project, v release, path strin
 		return validateKindle(data, v.Tag, p.PublicKey)
 	case "android":
 		return validateAPK(ctx, path, p, v, target.AndroidABI)
+	case "esp32":
+		return validateESP32(path, target.ESPChipID)
 	default:
 		return issue(400, "builtin_check_unavailable", "此平台可以使用自定义脚本校验产物。")
 	}

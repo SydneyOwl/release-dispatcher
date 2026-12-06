@@ -2,7 +2,7 @@
 
 English · [简体中文](README_CN.md)
 
-Release Dispatcher is a self-hosted service for software releases and updates. Publish artifacts through the web console or your CI platform, deliver signed update manifests to devices, and share specific releases by link. It supports Android, Kindle Voyage, Windows, Linux, and macOS. The service runs in a single container, with the database and artifacts stored in `/data`. Each project has its own credentials and signing key.
+Release Dispatcher is a self-hosted service for software releases and updates. Publish artifacts through the web console or your CI platform, deliver signed update manifests to devices, and share specific releases by link. It supports Android, Kindle Voyage, ESP32 OTA, Windows, Linux, and macOS. The service runs in a single container, with the database and artifacts stored in `/data`. Each project has its own credentials and signing key.
 
 - [Deployment and first-time setup](#deployment)
 - [Create a project and manage releases](#create-a-project)
@@ -117,10 +117,10 @@ The command removes files with no version references and temporary files left by
 
 ## Create a project
 
-1. Sign in and select **New project**. Choose a platform and architecture. You can upload a Lua verification script for any project during setup. Android and Kindle Voyage projects can also use built-in verification.
+1. Sign in and select **New project**. Choose a platform and architecture (chip model for ESP32). You can upload a Lua verification script for any project during setup. Android, Kindle Voyage, and ESP32 projects can also use built-in verification.
 2. Open **Public signing key** and generate a key pair. The service encrypts the private signing key before storing it. Clients with automatic updates embed the raw public key in Base64 at build time to verify update manifests.
 3. In **Clients**, issue a Client Key for each device. In **CI upload keys**, create a separate upload key for each CI workflow. The console shows a credential only once when you create it.
-4. To publish manually, create a draft in **Releases**. Open the draft, upload the artifact, review it, and confirm publication. Kindle and desktop projects derive the build number from the tag. For Android, the tag without the `v` prefix must match the APK's `versionName`, and the build number must match its `versionCode`.
+4. To publish manually, create a draft in **Releases**. Open the draft, upload the artifact, review it, and confirm publication. Kindle, ESP32, and desktop projects derive the build number from the tag. For Android, the tag without the `v` prefix must match the APK's `versionName`, and the build number must match its `versionCode`.
 
 | Platform | Architecture | Artifact |
 | --- | --- | --- |
@@ -129,6 +129,7 @@ The command removes files with no version references and temporary files left by
 | macOS | x64, ARM64 | Any single file |
 | Android | ARM64, ARMv7, x64, x86 | APK |
 | Kindle Voyage | ARMv7 | Static ELF |
+| ESP32 | ESP32, S2, S3, C2, C3, C5, C6, C61, H2, P4 | Application firmware `.bin` |
 
 Web and CI uploads for all projects share the single-file limit under **Global settings → Artifact uploads**. The default is 128 MiB.
 
@@ -156,14 +157,15 @@ You can create multiple links for one release. Use the same dialog to view, copy
 
 ### Artifact verification
 
-You can enable built-in verification for Android and Kindle Voyage under **Project settings → Edit settings**. It defaults to off for new projects. Existing projects keep their current settings.
+You can enable built-in verification for Android, Kindle Voyage, and ESP32 under **Project settings → Edit settings**. It defaults to off for new projects. Existing projects keep their current settings.
 
 - Kindle verification checks that the artifact is a static 32-bit ARM ELF and that its embedded version and public key match the project.
 - Android verification requires the package name and the SHA-256 fingerprint of the APK signing certificate. Run `apksigner verify --print-certs <signed-apk>` to find the fingerprint. The service checks the APK's package name, project ABI, version, build number, and signature.
+- ESP32 verification checks the application header, chip model, app descriptor, segment bounds, XOR checksum, and appended SHA-256. Upload the application image rather than a bootloader, partition table, filesystem, or merged flash image. The device verifies Secure Boot signatures and chip revision compatibility. Keep the version in your firmware code synchronized with its release tag.
 
 Upload a UTF-8 Lua file for any project in **New project** or **Project settings → Project and verification → Edit settings**. The service checks the script's syntax on upload and runs the script during artifact uploads and manual verification. When both built-in verification and a script are enabled, the artifact must pass both. Desktop projects use the verification rules in their script. Release Dispatcher computes SHA-256 and MD5 while receiving the artifact. Signed update manifests use SHA-256.
 
-If you replace the script, enable built-in verification, or change the APK package name or certificate, manually verify or upload existing drafts again. Manual verification recomputes the file digests and fills in missing MD5 values on older artifacts after they pass. Android and Kindle projects can run built-in verification manually with no script configured. Manual Android verification requires the package name and certificate fingerprint.
+If you replace the script, enable built-in verification, or change the APK package name or certificate, manually verify or upload existing drafts again. Manual verification recomputes the file digests and fills in missing MD5 values on older artifacts after they pass. Android, Kindle, and ESP32 projects can run built-in verification manually with no script configured. Manual Android verification requires the package name and certificate fingerprint.
 
 #### Lua script API
 
@@ -279,12 +281,26 @@ In Kindle's `calendar.conf`, `url` and `client_key` are for Calendar. Set `updat
 
 On the Android startup screen, tap the gear icon and save the device Client Key issued for the update project. After entering the app, open **Settings → App updates**, check for an update, and tap **Download and install**. Android may ask you to allow OwlAssistant to install apps. If prompted, grant the permission, then return to the dialog and tap **Install update**.
 
+### ESP32 OTA (Arduino / PlatformIO)
+
+1. Create an ESP32 project, select its chip model, enable built-in verification, and generate its signing key, device Client Key, and CI upload key. Use separate projects for boards with different flash sizes or partition layouts.
+2. Use a partition table with `otadata` and two application slots large enough for your firmware. Install the initial firmware with update code over USB.
+3. Follow the [PlatformIO example](examples/esp32-ota/README.md) to configure Wi-Fi, the HTTPS origin, project ID, device Client Key, and server root CA. It uses Arduino `HTTPUpdate` and restarts after success. TLS validation requires an accurate device clock.
+4. Update the firmware version to match the RD tag, rebuild, and upload the application image. In PlatformIO this is usually `.pio/build/<environment>/firmware.bin`; Arduino IDE exports `<sketch>.ino.bin`. Tag `v1.2.3` maps to build `1002003`. Do not upload `.merged.bin` as OTA firmware.
+
+Send `GET /api/v1/projects/{project}/ota?current_build=1002003` with `Authorization: Bearer <Client Key>`. A higher available build returns the raw image with `Content-Length`, `X-MD5`, `X-SHA256`, `X-Release-Tag`, and `X-Release-Build`. No higher build, an archived project, or all releases withdrawn returns 304. A missing or invalid build returns 400; invalid credentials return 401. Build numbers use `major × 1000000 + minor × 1000 + patch`, with each component from 0 to 999.
+
+ESP-IDF `esp_https_ota` can use the same endpoint. Devices supply their own networking; H2 and P4 require external connectivity. Direct OTA authenticates the server through HTTPS, with digests for integrity. To verify RD's Ed25519 signatures, fetch `latest`, verify the original Base64-decoded manifest bytes and its project, target, and build, then download that fixed build and verify its size and SHA-256. Use the fixed-build artifact endpoint for downloads spanning multiple requests so a new release cannot change the image between requests.
+
+The existing CI upload Action supports ESP32: point `artifact` to the application `.bin` and omit `build`. Project settings include a copyable device request template.
+
 ## API
 
 Devices authenticate with `Authorization: Bearer <Client Key>`.
 
 - `GET /api/v1/projects/{project}/latest` returns the Base64-encoded signed manifest and Ed25519 signature. If no releases are available, it returns HTTP 204.
 - `GET /api/v1/projects/{project}/releases/{build}/artifact` downloads the artifact for an available build.
+- `GET /api/v1/projects/{project}/ota?current_build={build}` downloads a higher ESP32 application build, or returns 304 when none is available. Supports HEAD and Range; use fixed-build artifact URLs for downloads spanning multiple requests.
 
 CI platforms use `Authorization: Bearer <API Key>` and `Content-Type: application/octet-stream` to upload an artifact and publish it with `POST /api/v1/projects/{project}/releases/{tag}`. Android requests also include `X-Release-Build`. You can supply a percent-encoded UTF-8 filename with `X-Artifact-Filename`. Both Owl Assistant workflows use this project's publishing action.
 

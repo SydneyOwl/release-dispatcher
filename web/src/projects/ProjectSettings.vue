@@ -9,6 +9,7 @@ import { platforms, targetLabel, targets, updateVariablePrefix, type ProjectActi
 const props = defineProps<{ project: ProjectOverview; publicKey?: string; limits?: Limits }>()
 const emit = defineEmits<{ edit: []; clients: []; upload: []; signing: []; lifecycle: [action: ProjectAction]; loginRequired: [error: APIError] }>()
 const android = computed(() => targets[props.project.target].platform === 'android')
+const esp32 = computed(() => targets[props.project.target].platform === 'esp32')
 const builtin = computed(() => platforms[targets[props.project.target].platform].builtin)
 const kindle = computed(() => props.project.target === 'kindle-voyage')
 const androidUpdater = computed(() => props.project.target === 'android-arm64')
@@ -25,6 +26,7 @@ const variables = computed(() => [
 const variablesText = computed(() => variables.value.filter(item => item.value).map(item => `${item.name}=${item.value}`).join('\n'))
 const secretName = computed(() => `${prefix.value}_UPDATE_UPLOAD_KEY`)
 const device = computed(() => `update_url=${origin}\nupdate_project=${props.project.slug}\nupdate_client_key=<${t('此设备的 Client Key')}>`)
+const ota = computed(() => `GET ${origin}/api/v1/projects/${props.project.slug}/ota?current_build=<${t('设备当前构建号')}>\nAuthorization: Bearer <${t('此设备的 Client Key')}>`)
 watch(() => props.project.slug, () => { copied.value = ''; copyError.value = '' })
 
 async function copy(value: string, item: string) {
@@ -85,10 +87,17 @@ return true</code></pre>
         </div>
         <p v-if="androidUpdater" class="device-instruction">{{ t('点启动页齿轮，填入为该设备创建的更新 Client Key。进入应用后，在设置中检查更新。') }}</p>
         <pre v-else-if="kindle" class="config-inline"><code>{{ device }}</code></pre>
+        <template v-else-if="esp32">
+          <p class="device-instruction">{{ t('使用 Arduino HTTPUpdate 或 ESP-IDF esp_https_ota，通过 HTTPS 拉取应用固件。设备须配置 OTA 分区。') }}</p>
+          <pre class="config-inline"><code>{{ ota }}</code></pre>
+          <p class="muted">{{ t('构建号 = 主版本 × 1000000 + 次版本 × 1000 + 补丁版本；无更高版本时返回 304。') }}</p>
+          <p class="muted">{{ t('直连 OTA 使用 HTTPS 认证服务器；需要验证 Ed25519 清单的客户端可使用 latest 接口。') }}</p>
+        </template>
         <p v-else class="device-instruction">{{ t('兼容的客户端可以用项目的 Client Key 检查更新和下载产物。也可以从版本发布页手动下载。') }}</p>
         <div class="actions settings-actions">
           <button class="text-button" @click="emit('clients')">{{ t('管理设备凭据') }} <span aria-hidden="true">→</span></button>
           <button v-if="kindle" type="button" class="outline" @click="copy(device, 'device')">{{ copied === 'device' ? t('已复制') : t('复制模板') }}</button>
+          <button v-if="esp32" type="button" class="outline" @click="copy(ota, 'device')">{{ copied === 'device' ? t('已复制') : t('复制模板') }}</button>
         </div>
       </section>
       <section class="panel settings-panel">

@@ -974,7 +974,7 @@ async function saveModal() {
           <template v-if="mode === 'project'">
             <label>{{ t('项目标识') }}<input v-model="formSlug" :placeholder="t('例如 kindle-voyage')" pattern="[a-z0-9](?:[a-z0-9\-]{0,34}[a-z0-9])?" maxlength="36" required></label>
             <label>{{ t('平台') }}<select v-model="formPlatform"><option v-for="(platform, value) in platforms" :key="value" :value="value">{{ t(platform.name) }}</option></select></label>
-            <label>{{ t('架构') }}<select v-model="formTarget"><option v-for="target in formArchitectures" :key="target" :value="target">{{ architectures[targets[target].arch] }}</option></select></label>
+            <label>{{ t(formPlatform === 'esp32' ? '芯片型号' : '架构') }}<select v-model="formTarget"><option v-for="target in formArchitectures" :key="target" :value="target">{{ architectures[targets[target].arch] }}</option></select></label>
           </template>
           <template v-if="platforms[formPlatform].builtin">
             <label class="checkbox-label">

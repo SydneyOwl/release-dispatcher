@@ -2,7 +2,7 @@
 
 [English](README.md) · 简体中文
 
-自托管的软件发布和更新服务。用网页或 CI 平台发布产物，为设备提供带签名的更新清单，也能用分享链接分发指定版本。支持 Android、Kindle Voyage 以及 Windows、Linux 和 macOS。服务以单个容器部署，数据库和产物存放在 `/data`，各项目使用各自的凭据和签名密钥。
+自托管的软件发布和更新服务。用网页或 CI 平台发布产物，为设备提供带签名的更新清单，也能用分享链接分发指定版本。支持 Android、Kindle Voyage、ESP32 OTA 以及 Windows、Linux 和 macOS。服务以单个容器部署，数据库和产物存放在 `/data`，各项目使用各自的凭据和签名密钥。
 
 - [部署与首次设置](#部署)
 - [建立项目和管理版本](#在后台建立项目)
@@ -117,10 +117,10 @@ docker compose exec dispatcher release-dispatcher gc-artifacts
 
 ## 在后台建立项目
 
-1. 登录后点 **新建项目**，先选平台，再选架构。所有项目均可在创建时上传 Lua 校验脚本。Android 和 Kindle Voyage 还可按需启用内置校验。
+1. 登录后点 **新建项目**，先选平台，再选架构（ESP32 选择芯片型号）。所有项目均可在创建时上传 Lua 校验脚本。Android、Kindle Voyage 和 ESP32 还可按需启用内置校验。
 2. 在 **签名公钥** 生成项目密钥对。签名私钥由服务加密保存。接入自动更新的客户端在构建时嵌入 **原始公钥（Base64）**，用于验证更新清单。
 3. 在 **客户端** 为每台设备签发 Client Key。在 **CI 上传密钥** 为每个 CI 工作流签发独立的上传密钥。凭据仅在创建时显示一次。
-4. 手动发版时，先在 **版本发布** 新建草稿，再在草稿详情上传产物、检查并确认发布。Kindle 和桌面项目由 Tag 自动计算构建号。Android 的 Tag 去掉前缀 `v` 后须与 APK 的 `versionName` 一致，构建号须与 APK 的 `versionCode` 一致。
+4. 手动发版时，先在 **版本发布** 新建草稿，再在草稿详情上传产物、检查并确认发布。Kindle、ESP32 和桌面项目由 Tag 自动计算构建号。Android 的 Tag 去掉前缀 `v` 后须与 APK 的 `versionName` 一致，构建号须与 APK 的 `versionCode` 一致。
 
 | 平台 | 架构 | 产物 |
 | --- | --- | --- |
@@ -129,6 +129,7 @@ docker compose exec dispatcher release-dispatcher gc-artifacts
 | macOS | x64、ARM64 | 任意单个文件 |
 | Android | ARM64、ARMv7、x64、x86 | APK |
 | Kindle Voyage | ARMv7 | 静态 ELF |
+| ESP32 | ESP32、S2、S3、C2、C3、C5、C6、C61、H2、P4 | 应用固件 `.bin` |
 
 所有项目的网页和 CI 上传共用 **全局设置 → 产物上传** 的单文件上限，默认 128 MiB。
 
@@ -156,13 +157,14 @@ docker compose exec dispatcher release-dispatcher gc-artifacts
 
 ### 产物校验
 
-Android 和 Kindle Voyage 的内置校验开关在 **项目设置 → 编辑设置**。新项目默认关闭，已有项目沿用原设置。
+Android、Kindle Voyage 和 ESP32 的内置校验开关在 **项目设置 → 编辑设置**。新项目默认关闭，已有项目沿用原设置。
 
 - 开启 Kindle 校验时，服务检查产物是否为静态 32 位 ARM ELF，以及内置版本和公钥是否与项目匹配。
 - 开启 Android 校验时，需在项目中填写包名和 APK 签名证书的 SHA-256 指纹。可用 `apksigner verify --print-certs <现有已签名 APK>` 查看证书指纹。服务会检查 APK 的包名、项目要求的 ABI、版本、构建号和签名。
+- 开启 ESP32 校验时，服务检查应用镜像头、芯片型号、应用描述符、分段边界、XOR 校验和及镜像附带的 SHA-256。上传应用固件，不要上传 bootloader、分区表、文件系统或合并烧录镜像。Secure Boot 签名和芯片修订版兼容性由设备验证。固件版本由设备代码维护，须与发布 Tag 同步。
 所有项目都可以在 **新建项目** 或 **项目设置 → 项目和校验 → 编辑设置** 上传一个 UTF-8 Lua 文件。上传脚本时先检查语法，之后上传产物和手动校验时会执行脚本。内置校验与脚本同时开启时，两项都须通过。桌面项目的校验规则由脚本决定。RD 在接收产物时流式计算 SHA-256 和 MD5。签名更新清单使用 SHA-256。
 
-替换脚本、开启内置校验或更改 APK 包名与证书后，已有草稿须手动重新校验或上传。手动校验会重新计算文件摘要，通过后会补齐旧产物的 MD5。Android 和 Kindle 在未配置脚本时也可单独手动执行内置校验。手动校验 Android 需要包名和证书指纹。
+替换脚本、开启内置校验或更改 APK 包名与证书后，已有草稿须手动重新校验或上传。手动校验会重新计算文件摘要，通过后会补齐旧产物的 MD5。Android、Kindle 和 ESP32 在未配置脚本时也可单独手动执行内置校验。手动校验 Android 需要包名和证书指纹。
 
 #### Lua 脚本接口
 
@@ -278,12 +280,26 @@ Kindle 的 `calendar.conf` 中，`url` 和 `client_key` 对应 Calendar，`updat
 
 在 Android 启动页点齿轮，保存升级项目签发的设备 Client Key。进入应用后打开 **设置 → 应用更新**，在弹窗中检查更新，再点 **下载并安装**。首次安装时，系统可能要求允许 OwlAssistant 安装应用，授权后返回弹窗点 **安装更新**。
 
+### ESP32 OTA（Arduino / PlatformIO）
+
+1. 新建 ESP32 项目，选择实际芯片型号，启用内置产物校验，生成项目签名密钥以及设备 Client Key 和 CI 上传密钥。不同开发板、Flash 容量或分区布局的固件请分别建项目。
+2. 使用支持 OTA 的分区表，包含 `otadata` 和两个足够大的应用分区。首次通过 USB 安装具有更新代码的固件。
+3. 参考 [PlatformIO 示例](examples/esp32-ota/README.md)，配置 Wi-Fi、服务 HTTPS origin、项目标识、设备 Client Key 和服务器根 CA。示例使用 Arduino `HTTPUpdate`，成功更新后重启。TLS 校验前需要正确的设备时间。
+4. 每次发版同步修改固件中的版本号和 RD Tag，重新编译并上传应用固件。PlatformIO 的应用镜像通常为 `.pio/build/<环境>/firmware.bin`；Arduino IDE 导出的应用文件为 `<sketch>.ino.bin`。例如 `v1.2.3` 对应构建号 `1002003`。不要把 `.merged.bin` 当作 OTA 固件。
+
+设备请求 `GET /api/v1/projects/{project}/ota?current_build=1002003`，携带 `Authorization: Bearer <Client Key>`。有更高在架构建时返回原始固件和 `Content-Length`、`X-MD5`、`X-SHA256`、`X-Release-Tag`、`X-Release-Build`；没有更高版本、项目归档或全部版本下架时返回 304。缺少或无效的构建号返回 400，凭据无效返回 401。构建号按 `主版本 × 1000000 + 次版本 × 1000 + 补丁版本` 计算，每段为 0–999。
+
+这个接口也可供 ESP-IDF `esp_https_ota` 使用。设备自行提供联网方式，H2、P4 等芯片需要外部联网能力。直连 OTA 通过 HTTPS 认证服务器，摘要用于检查文件完整性；需要验证 RD 的 Ed25519 签名时，先获取 `latest`，验证 Base64 解码后的清单原始字节及其项目、目标、构建号，再按清单构建号下载并校验大小和 SHA-256。需要多次请求分段下载时，也应使用固定构建号的下载接口，避免跨版本读取。
+
+现有 CI 上传 Action 可直接发布 ESP32 固件：把 `artifact` 指向应用 `.bin`，无需传 `build`。项目设置中提供可复制的设备请求模板。
+
 ## 接口
 
 设备使用 `Authorization: Bearer <Client Key>`。
 
 - `GET /api/v1/projects/{project}/latest` 返回 Base64 编码的签名清单和 Ed25519 签名。项目没有在架版本时返回 204。
 - `GET /api/v1/projects/{project}/releases/{build}/artifact` 下载指定在架构建的产物。
+- `GET /api/v1/projects/{project}/ota?current_build={build}` 为 ESP32 下载更高构建的应用固件，无更新返回 304。支持 HEAD 和 Range；多次分段下载应使用固定构建号的产物接口。
 
 CI 平台使用 `Authorization: Bearer <API Key>` 和 `Content-Type: application/octet-stream`，向 `POST /api/v1/projects/{project}/releases/{tag}` 上传产物并发布。Android 请求另传 `X-Release-Build`。可用 `X-Artifact-Filename` 提供百分号编码的 UTF-8 文件名。Owl Assistant 的两个工作流使用本项目的发布 Action。
 

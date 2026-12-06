@@ -24,6 +24,8 @@ const errors: Record<string, string> = {
   invalid_apk: 'APK 格式无效',
   wrong_apk_identity: 'APK 包名、架构或版本不匹配',
   wrong_apk_certificate: 'APK 签名或证书不符合要求',
+  invalid_esp32_image: 'ESP32 应用固件格式或校验和无效',
+  wrong_esp32_chip: 'ESP32 芯片型号不匹配',
   signing_required: '项目缺少签名密钥',
 }
 </script>
