@@ -19,6 +19,7 @@ var activityActions = []string{
 	"credential_created", "credential_edited", "credential_revoked", "credential_hidden", "rotation_started", "rotation_completed",
 	"signing_created", "signing_revoked",
 	"share_created", "share_revoked",
+	"backup_settings_changed", "backup_uploaded", "backup_duplicate", "backup_downloaded", "backup_deleted", "backup_pruned",
 }
 
 func webActivity(project, action, subject string) store.Activity {

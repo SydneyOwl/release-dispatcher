@@ -7,7 +7,8 @@ import GitHubSettings from './GitHubSettings.vue'
 import { platforms, targetLabel, targets, updateVariablePrefix, type ProjectAction, type ProjectOverview } from './types'
 
 const props = defineProps<{ project: ProjectOverview; publicKey?: string; limits?: Limits }>()
-const emit = defineEmits<{ edit: []; clients: []; upload: []; signing: []; lifecycle: [action: ProjectAction]; loginRequired: [error: APIError] }>()
+const emit = defineEmits<{ edit: []; clients: []; backups: []; backupSettings: []; upload: []; signing: []; lifecycle: [action: ProjectAction]; loginRequired: [error: APIError] }>()
+const canArchive = computed(() => props.project.lastPublished !== null || props.project.hasBackups)
 const android = computed(() => targets[props.project.target].platform === 'android')
 const esp32 = computed(() => targets[props.project.target].platform === 'esp32')
 const builtin = computed(() => platforms[targets[props.project.target].platform].builtin)
@@ -103,13 +104,34 @@ return true</code></pre>
       <section class="panel settings-panel">
         <div class="content-heading">
           <div>
+            <div class="actions">
+              <h2>{{ t('设备备份') }}</h2>
+              <span class="status" :class="project.backups.enabled ? 'good' : 'closed'">{{ t(project.backups.enabled ? '已开启' : '已关闭') }}</span>
+            </div>
+            <p class="muted">{{ t('仅保存设备主动上传的备份，恢复由持有原 Client Key 的设备发起。') }}</p>
+          </div>
+        </div>
+        <dl class="setting-facts">
+          <div><dt>{{ t('单份大小上限') }}</dt><dd>{{ project.backups.limitMiB }} MiB</dd></div>
+          <div><dt>{{ t('每台设备保留数量') }}</dt><dd>{{ t('{count} 份', { count: project.backups.keep }) }}</dd></div>
+          <div><dt>{{ t('跳过重复备份') }}</dt><dd>{{ t(project.backups.dedupe ? '已开启' : '已关闭') }}</dd></div>
+          <div><dt>{{ t('自动清理旧备份') }}</dt><dd>{{ t(project.backups.autoClean ? '已开启' : '已关闭') }}</dd></div>
+        </dl>
+        <div class="actions settings-actions">
+          <button class="text-button" @click="emit('backups')">{{ t('查看设备备份') }} <span aria-hidden="true">→</span></button>
+          <button class="outline" @click="emit('backupSettings')">{{ t('备份设置') }}</button>
+        </div>
+      </section>
+      <section class="panel settings-panel">
+        <div class="content-heading">
+          <div>
             <h2>{{ t('项目管理') }}</h2>
             <p v-if="project.archivedAt" class="muted">{{ t('已归档。恢复后可继续发布和分发。') }}</p>
-            <p v-else-if="project.lastPublished !== null" class="muted">{{ t('归档会暂停发布和分发，保留发布历史。') }}</p>
+            <p v-else-if="canArchive" class="muted">{{ t('归档会暂停发布、分发和设备备份，保留历史记录。') }}</p>
             <p v-else class="muted">{{ t('此项目从未发布，可以永久删除。') }}</p>
           </div>
           <button v-if="project.archivedAt" class="outline" @click="emit('lifecycle', 'restoreProject')">{{ t('恢复项目') }}</button>
-          <button v-else-if="project.lastPublished !== null" class="outline" @click="emit('lifecycle', 'archiveProject')">{{ t('归档项目') }}</button>
+          <button v-else-if="canArchive" class="outline" @click="emit('lifecycle', 'archiveProject')">{{ t('归档项目') }}</button>
           <button v-else class="outline text-danger" @click="emit('lifecycle', 'deleteProject')">{{ t('删除项目') }}</button>
         </div>
       </section>

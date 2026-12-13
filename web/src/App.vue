@@ -6,6 +6,8 @@ import { locale, setLocale, t } from './i18n'
 import ReleasePanel from './projects/ReleasePanel.vue'
 import ActivityPanel from './projects/ActivityPanel.vue'
 import CredentialsPanel from './projects/CredentialsPanel.vue'
+import BackupPanel from './projects/BackupPanel.vue'
+import type { BackupHistory, BackupList, BackupSettings } from './projects/types'
 import SigningPanel from './projects/SigningPanel.vue'
 import ProjectOverviewPanel from './projects/ProjectOverview.vue'
 import ProjectSettings from './projects/ProjectSettings.vue'
@@ -14,15 +16,16 @@ import type { GlobalSettings } from './settings'
 import { emptyActivityFilters, emptyProjectFilters, emptyReleaseFilters, localDay, locationHash, queryString, readLocation, tabs, type Location, type Tab } from './projects/location'
 import { architectures, checkLabels, platforms, targetIDs, targetLabel, targets, updateVariablePrefix, type Activity, type ActivityFilters, type Credential, type Signing, type SigningImpact, type SigningKey, type Page, type Platform, type Project, type ProjectAction, type ProjectFilters, type ProjectOverview, type Release, type ReleaseDetail, type ReleaseFilters, type ReleaseReference, type Target } from './projects/types'
 
-type Mode = ProjectAction | 'project' | 'verification' | 'tag' | 'artifact' | 'publish' | 'withdraw' | 'notes' | 'deleteDraft' | 'credential' | 'credentialNote' | 'rotate' | 'completeRotation' | 'revoke' | 'sign' | 'revokeSigning' | 'public' | 'value' | 'security' | 'password'
+type Mode = ProjectAction | 'project' | 'verification' | 'backupSettings' | 'tag' | 'artifact' | 'publish' | 'withdraw' | 'notes' | 'deleteDraft' | 'credential' | 'credentialNote' | 'rotate' | 'completeRotation' | 'revoke' | 'sign' | 'revokeSigning' | 'public' | 'value' | 'security' | 'password'
 interface Account { username: string; totp: boolean }
 interface TotpSetup { secret: string; image: string }
 type Feedback = string | Error | (() => string)
 
 const tabActions: Record<Tab, string> = {
-  releases: '新建草稿', client: '新建客户端', signing: '生成密钥对', upload: '创建上传密钥', settings: '编辑设置',
+  releases: '新建草稿', client: '新建客户端', backups: '备份设置', signing: '生成密钥对', upload: '创建上传密钥', settings: '编辑设置',
 }
 const titles: Record<Mode, string> = {
+  backupSettings: '设备备份设置',
   project: '新建项目', verification: '编辑项目设置', tag: '新建 Tag', artifact: '上传产物', publish: '确认发布', withdraw: '下架版本', notes: '编辑草稿说明', deleteDraft: '删除草稿',
   deleteProject: '删除项目', archiveProject: '归档项目', restoreProject: '恢复项目',
   credential: '创建凭据', credentialNote: '编辑备注', rotate: '轮换上传 Key', completeRotation: '确认完成轮换', revoke: '撤销凭据', sign: '生成项目签名密钥', revokeSigning: '撤销签名密钥', public: '项目签名公钥',
@@ -63,6 +66,8 @@ function activityLink(project = '') {
 const projectViews = reactive(new Map<string, { filters: ReleaseFilters; offset: number }>())
 const releases = ref<Release[]>([])
 const credentials = ref<Credential[]>([])
+const backupView = ref<BackupHistory | BackupList>()
+const formBackups = ref<BackupSettings>()
 const hidingCredential = ref('')
 const credentialError = ref<Feedback>('')
 const signing = ref<Signing | null>(null)
@@ -80,7 +85,7 @@ const nextItems = ref<number | null>(null)
 const loading = ref(false)
 let loadGeneration = 0
 // Reloading the view already on screen keeps its panels mounted, so in-flight child work and focus survive.
-const viewKey = (view: Location) => [view.globalSettings, view.activity, view.slug, view.tab, view.tag].join('|')
+const viewKey = (view: Location) => [view.globalSettings, view.activity, view.slug, view.tab, view.tag, view.backupDevice].join('|')
 const loadedView = ref('')
 const showContent = computed(() => !appError.value && (!loading.value || loadedView.value === viewKey(route.value)))
 const dialog = ref<HTMLDialogElement>()
@@ -177,6 +182,7 @@ function loggedOut() {
   selected.value = null
   releases.value = []
   credentials.value = []
+  backupView.value = undefined
   activities.value = []
   signingHistory.value = []
   signing.value = null
@@ -376,6 +382,12 @@ async function loadWorkspace() {
         releases.value = page.items
         nextItems.value = page.next
       }
+    } else if (view.tab === 'backups') {
+      const suffix = view.backupDevice ? `/${view.backupDevice}` : queryString({ offset: view.credentialOffset, status: view.backupStatus })
+      const data = await request<BackupList | BackupHistory>(`${path}/backups${suffix}`)
+      if (id !== loadGeneration) return
+      backupView.value = data
+      nextItems.value = 'next' in data ? data.next : null
     } else if (view.tab === 'signing' || view.tab === 'settings') {
       const [key, history] = await Promise.all([
         project.signing ? request<Signing>(`${path}/signing`) : null,
@@ -425,7 +437,7 @@ function markArtifactVerified(slug: string, version: Release) {
 
 function selectTab(value: Tab) {
   if (tab.value === value) return
-  return go({ tab: value, credentialOffset: 0, credentialStatus: '' })
+  return go({ tab: value, credentialOffset: 0, credentialStatus: '', backupDevice: '', backupStatus: '' })
 }
 
 async function hideCredential(credential: Credential) {
@@ -496,6 +508,7 @@ function open(value: Mode, credential?: Credential) {
   formName.value = ''
   formSlug.value = ''
   const project = value === 'verification' ? selected.value : null
+  if (value === 'backupSettings' && selected.value) formBackups.value = { ...selected.value.backups }
   if (project) formName.value = project.name
   formTarget.value = project?.target ?? 'kindle-voyage'
   formVerifyArtifacts.value = project?.verifyArtifacts ?? false
@@ -701,6 +714,13 @@ async function saveModal() {
         await go({ slug: '', tag: '', projectOffset: 0, projectFilters: emptyProjectFilters }, true)
         break
       }
+      case 'backupSettings': {
+        if (!selected.value || !formBackups.value) return
+        const backups = await request<BackupSettings>(`${base}/backup-settings`, 'PUT', formBackups.value)
+        updateProject({ ...selected.value, backups })
+        message = '备份设置已保存。'
+        break
+      }
       case 'verification': {
         const script = await readProjectScript(scriptFile)
         const source = formScriptSHA256.value && (!formConfigureScript.value || removeScript.value) ? '' : script.source
@@ -831,7 +851,7 @@ async function saveModal() {
         signingImpact.value = null
         await loadSigningImpact(0)
       }
-      if (error instanceof APIError && ['draft_changed', 'artifact_changed', 'immutable_release', 'artifact_settings_changed', 'artifact_script_changed', 'project_has_releases', 'project_archived'].includes(error.code)) {
+      if (error instanceof APIError && ['draft_changed', 'artifact_changed', 'immutable_release', 'artifact_settings_changed', 'artifact_script_changed', 'project_has_releases', 'project_has_backups', 'project_archived'].includes(error.code)) {
         close()
         await loadWorkspace()
         if (!appError.value) conflict.value = errorFeedback(error)
@@ -907,6 +927,7 @@ async function saveModal() {
         {{ feedbackText(appError) }}
         <button class="quiet" @click="loadWorkspace">{{ t('重试') }}</button>
         <button v-if="route.tag && route.tab === 'releases'" class="quiet" @click="go({ tag: '' }, true)">{{ t('返回版本列表') }}</button>
+        <button v-if="route.backupDevice && route.tab === 'backups'" class="quiet" @click="go({ backupDevice: '' }, true)">{{ t('返回设备列表') }}</button>
       </div>
       <p v-if="notice" class="notice" role="status">{{ feedbackText(notice) }}</p>
       <p v-if="conflict" class="error error-banner" role="alert">{{ feedbackText(conflict) }}</p>
@@ -937,7 +958,7 @@ async function saveModal() {
           <div><h1>{{ selected.name }}</h1><div class="project-meta"><span class="target">{{ targetLabel(selected.target) }}</span><code>{{ selected.slug }}</code><span v-if="selected.archivedAt" class="status closed">{{ t('已归档') }}</span></div></div>
           <div class="actions">
             <a class="outline action-link" :href="activityLink(selected.slug)">{{ t('操作记录') }}</a>
-            <button v-if="tab !== 'settings' && (tab !== 'releases' || !route.tag) && (tab !== 'signing' || !selected.signing)" class="primary" :disabled="loading" @click="primaryAction">＋ {{ t(tabActions[tab]) }}</button>
+            <button v-if="tab !== 'settings' && tab !== 'backups' && (tab !== 'releases' || !route.tag) && (tab !== 'signing' || !selected.signing)" class="primary" :disabled="loading" @click="primaryAction">＋ {{ t(tabActions[tab]) }}</button>
           </div>
         </div>
         <nav class="tabs" :aria-label="t('项目管理')">
@@ -949,13 +970,19 @@ async function saveModal() {
                         @filter="filterReleases" @back="go({ tag: '' })" @signing="selectTab('signing')" @settings="selectTab('settings')" @action="open($event)"
                         @verified="markArtifactVerified" @login-required="expired" />
           <ProjectSettings v-else-if="tab === 'settings'" :project="selected" :public-key="signing?.raw" :limits="serverSettings?.values" @edit="open('verification')"
+                           @backup-settings="open('backupSettings')" @backups="selectTab('backups')"
                            @clients="selectTab('client')" @upload="selectTab('upload')" @signing="selectTab('signing')" @lifecycle="open($event)" @login-required="expired" />
+          <BackupPanel v-else-if="tab === 'backups' && backupView" :key="selected.slug + '/' + route.backupDevice"
+                       :project="selected" :data="backupView" :status="route.backupStatus"
+                       @settings="open('backupSettings')" @refresh="loadWorkspace" @login-required="expired"
+                       @device="go({ backupDevice: $event })" @filter="go({ backupStatus: $event, credentialOffset: 0 })" />
           <SigningPanel v-else-if="tab === 'signing'" :project="selected" :signing="signing" :history="signingHistory"
                         @export="open('public')" @revoke="open('revokeSigning')" @settings="selectTab('settings')" />
           <CredentialsPanel v-else :kind="credentialKind" :credentials="credentials" :status="route.credentialStatus"
                             :hiding="hidingCredential" :error="feedbackText(credentialError)"
+                            @backups="go({ tab: 'backups', backupDevice: $event, backupStatus: '', credentialOffset: 0, credentialStatus: '' })"
                             @filter="go({ credentialStatus: $event, credentialOffset: 0 })" @refresh="loadWorkspace" @action="open" @hide="hideCredential" />
-          <div v-if="(tab !== 'releases' || !route.tag) && (page || nextItems !== null)" class="pages actions">
+          <div v-if="(tab !== 'releases' || !route.tag) && (tab !== 'backups' || !route.backupDevice) && (page || nextItems !== null)" class="pages actions">
             <button v-if="page" class="outline" @click="goPage(Math.max(0, page - 50))">{{ t('上一页') }}</button>
             <span class="muted">{{ t('第 {page} 页', { page: Math.floor(page / 50) + 1 }) }}</span>
             <button v-if="nextItems !== null" class="outline" @click="goPage(nextItems)">{{ t('下一页') }}</button>
@@ -1011,7 +1038,7 @@ async function saveModal() {
         </template>
         <template v-else-if="projectConfirmationRequired">
           <p v-if="mode === 'deleteProject'">{{ t('删除「{name}」会永久移除项目、草稿、关联产物和凭据。', { name: selected?.name ?? '' }) }}</p>
-          <p v-else>{{ t('归档「{name}」会暂停发布、设备更新和分享下载。恢复后可继续分发在架版本。', { name: selected?.name ?? '' }) }}</p>
+          <p v-else>{{ t('归档「{name}」会暂停发布、设备更新、分享下载及设备备份和恢复。历史记录仍会保留。', { name: selected?.name ?? '' }) }}</p>
           <label>{{ t('输入项目标识 {project} 确认', { project: selected?.slug ?? '' }) }}
             <input v-model="confirmProject" autocomplete="off" spellcheck="false" maxlength="36" required>
           </label>
@@ -1058,6 +1085,17 @@ async function saveModal() {
           <button v-else type="button" class="outline" @click="modalError = ''; loadWithdrawalPreview()">{{ t('重试预览') }}</button>
           <label>{{ t('下架原因（可选）') }}<textarea v-model="withdrawalReason" rows="3" maxlength="240"></textarea></label>
         </template>
+        <template v-else-if="mode === 'backupSettings' && formBackups">
+          <label class="checkbox-label"><input v-model="formBackups.enabled" type="checkbox">{{ t('启用设备备份') }}</label>
+          <p class="muted">{{ t('关闭后暂停设备上传和恢复，保留历史备份。') }}</p>
+          <label>{{ t('单份大小上限（1–16 MiB）') }}<input v-model.number="formBackups.limitMiB" type="number" min="1" max="16" required></label>
+          <label>{{ t('每台设备保留数量（1–20 份）') }}<input v-model.number="formBackups.keep" type="number" min="1" max="20" required></label>
+          <p class="muted">{{ t('大小上限仅限制新上传的文件。调低数量不会立即删除已有备份。') }}</p>
+          <label class="checkbox-label"><input v-model="formBackups.dedupe" type="checkbox">{{ t('跳过重复备份') }}</label>
+          <p class="muted">{{ t('本次内容与最近一份相同时，沿用原备份。') }}</p>
+          <label class="checkbox-label"><input v-model="formBackups.autoClean" type="checkbox">{{ t('自动清理旧备份') }}</label>
+          <p class="muted">{{ t('新增备份后清理超出上限的最早记录。关闭后，达到上限时拒绝新备份。') }}</p>
+        </template>
         <template v-else-if="mode === 'credential' || mode === 'rotate' || mode === 'credentialNote'">
           <p v-if="mode === 'rotate'">{{ t('先为「{name}」创建替换 Key，旧 Key 会继续生效。', { name: selectedCredential?.name ?? '' }) }}</p>
           <p v-else-if="mode === 'credentialNote'">{{ selectedCredential?.name }}</p>
@@ -1078,11 +1116,12 @@ async function saveModal() {
             <p id="credential-ci-platform-hint" class="muted">{{ t('可选择或填写平台名称，最多 40 个字符。平台会显示在发布记录和操作日志的来源栏。') }}</p>
           </template>
           <label>{{ t('用途备注（可选）') }}<textarea v-model="credentialNote" rows="3" maxlength="240"></textarea></label>
-          <p v-if="mode === 'credential'" class="muted">{{ t('项目 {project} · {scope}', { project: selected?.slug ?? '', scope: t(tab === 'client' ? '仅检查和下载' : '仅上传和发布') }) }}</p>
+          <p v-if="mode === 'credential'" class="muted">{{ t('项目 {project} · {scope}', { project: selected?.slug ?? '', scope: t(tab === 'client' ? '检查更新、下载产物和访问本机备份（需启用）' : '仅上传和发布') }) }}</p>
         </template>
         <p v-else-if="mode === 'completeRotation'">{{ t('「{newKey}」已成功上传。确认后会立即撤销旧 Key「{oldKey}」。', { newKey: selectedCredential?.name ?? '', oldKey: selectedCredential?.replacesName ?? '' }) }}</p>
         <template v-else-if="mode === 'revoke'">
           <p>{{ t('撤销「{name}」后，该凭据将立即失效。', { name: selectedCredential?.name ?? '' }) }}</p>
+          <p v-if="selectedCredential?.backupCount" class="error">{{ t('设备将无法取回已有备份，新凭据也无法恢复这些备份。') }}</p>
           <p v-if="selectedCredential?.replacementName && !selectedCredential.replacementUsed" class="error">
             {{ t('替换 Key「{name}」还没有成功上传记录。提前撤销可能导致工作流无法发版。', { name: selectedCredential.replacementName }) }}
           </p>
@@ -1158,6 +1197,7 @@ async function saveModal() {
           {{ t(modalBusy ? '处理中…' : ({
             project: '创建项目', verification: '保存设置', tag: '创建草稿', artifact: '上传产物', publish: '确认发布', withdraw: '确认下架', notes: '保存说明', deleteDraft: '确认删除',
             deleteProject: '确认删除', archiveProject: '确认归档', restoreProject: '确认恢复',
+            backupSettings: '保存设置',
             credential: '创建', credentialNote: editingUploadCredential ? '保存设置' : '保存备注', rotate: '创建新 Key', completeRotation: '撤销旧 Key', revoke: '确认撤销', sign: '生成密钥对', revokeSigning: '确认撤销密钥', security: account?.totp ? '关闭两步验证' : '启用两步验证', password: '修改密码',
           })[mode]) }}
         </button>

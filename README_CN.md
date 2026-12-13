@@ -7,6 +7,7 @@
 - [部署与首次设置](#部署)
 - [建立项目和管理版本](#在后台建立项目)
 - [GitHub Actions](#github-actions)
+- [设备备份与恢复](#设备备份与恢复)
 - [设备设置](#设备设置)与 [API](#接口)
 - [许可证](#许可证)
 
@@ -95,7 +96,7 @@ docker compose exec dispatcher release-dispatcher reset-admin
 docker compose exec -T dispatcher release-dispatcher backup > rd-backup.tar
 ```
 
-备份包含数据库的一致性快照、主密钥和快照引用的全部产物。主密钥可以解开签名私钥和 GitHub Token，请把备份文件存放在受保护的位置。`-T` 不可省略，否则终端会破坏二进制输出。备份时缺失的产物会在标准错误中给出警告。
+备份包含数据库的一致性快照（含设备备份）、主密钥和快照引用的全部产物。主密钥可以解开设备备份、签名私钥和 GitHub Token，请把备份文件存放在受保护的位置。`-T` 不可省略，否则终端会破坏二进制输出。备份时缺失的产物会在标准错误中给出警告。
 
 恢复会覆盖数据卷中的全部现有数据：
 
@@ -145,9 +146,9 @@ docker compose exec dispatcher release-dispatcher gc-artifacts
 
 草稿支持编辑说明、替换产物和删除。删除草稿会移除记录和产物关联，允许重新使用该 Tag 和构建号。**项目设置**提供项目名称和校验编辑，以及 GitHub Actions 和设备配置模板。
 
-在 **项目设置 → 项目管理**，从未发布过版本的项目可以删除。输入项目标识确认后，项目设置、凭据和草稿会被移除，操作记录会保留。有过发布的项目可归档，全部版本已下架时也适用。
+在 **项目设置 → 项目管理**，从未发布过版本且没有设备备份的项目可以删除。输入项目标识确认后，项目设置、凭据和草稿会被移除，操作记录会保留。有过发布或仍有设备备份的项目可归档，全部版本已下架时也适用。
 
-归档会暂停发版、设备更新和分享下载。管理员仍可查看发布历史和下载产物。在 **项目总览** 切换到 **已归档**，打开项目设置即可恢复。恢复后，设备可继续获取在架版本，仍有效的分享链接也会恢复下载。
+归档会暂停发版、设备更新、分享下载以及设备端备份与恢复。管理员仍可查看发布历史、下载产物和管理备份。在 **项目总览** 切换到 **已归档**，打开项目设置即可恢复。恢复后，设备可继续获取在架版本，仍有效的分享链接也会恢复下载。
 
 ### 分享发布产物
 
@@ -292,6 +293,47 @@ Kindle 的 `calendar.conf` 中，`url` 和 `client_key` 对应 Calendar，`updat
 这个接口也可供 ESP-IDF `esp_https_ota` 使用。设备自行提供联网方式，H2、P4 等芯片需要外部联网能力。直连 OTA 通过 HTTPS 认证服务器，摘要用于检查文件完整性；需要验证 RD 的 Ed25519 签名时，先获取 `latest`，验证 Base64 解码后的清单原始字节及其项目、目标、构建号，再按清单构建号下载并校验大小和 SHA-256。需要多次请求分段下载时，也应使用固定构建号的下载接口，避免跨版本读取。
 
 现有 CI 上传 Action 可直接发布 ESP32 固件：把 `artifact` 指向应用 `.bin`，无需传 `build`。项目设置中提供可复制的设备请求模板。
+
+## 设备备份与恢复
+
+在项目的 **设备备份 → 备份设置** 或 **项目设置 → 设备备份** 中开启功能。新项目和升级前已有的项目默认关闭。设备需要主动调用备份接口，日常配置变化、更新检查和 OTA 不会触发备份。
+
+- 每台设备单独签发一个 Client Key。设备只能读写该项目中原 Key 对应的备份。共用 Key 的设备会共用历史。Key 遗失或撤销后，新 Key 无法取回原备份。CI 上传密钥没有备份权限。
+- 单份默认上限为 **1 MiB**（可设 1–16 MiB），独立于产物大小限制。每台设备默认保留 **10 份**（可设 1–20 份）。默认跳过与最近一份内容相同的上传，保留原来的时间和备注。
+- 默认在新增备份成功时清理该设备超出上限的最早记录。调低保留数量不会立即删除文件。关闭自动清理后，达到上限时拒绝新增备份。
+- 管理员可在 **设备备份** 筛选设备，或从 **客户端** 进入历史，查看详情、下载和确认删除。关闭功能、归档项目、撤销或隐藏凭据均保留已有备份。**操作记录** 可查上传、去重、下载、删除、自动清理和设置修改。下载记录只表示服务提供了文件，实际恢复由设备执行。
+
+服务将原始文件通过 AES-GCM 加密存入 SQLite，认证数据绑定项目、设备凭据 ID 和备份 ID。文件名、版本、备注、大小和 SHA-256 等元数据以明文存储。请从备份及元数据中排除 Client Key 和其他密钥，尤其是 `calendar.conf` 中的 `update_client_key`。管理员可以下载解密后的文件。
+
+### 设备接口
+
+以下路径均相对于 `/api/v1/projects/{project}`，每次请求都要携带 `Authorization: Bearer <Client Key>`。
+
+| 方法和路径 | 结果 |
+| --- | --- |
+| `POST /backups` | 请求体为一个非空文件的原始字节。新增返回 201 和元数据，重复内容沿用最近记录时返回 200 和 `duplicate: true`。 |
+| `GET /backups` | `items` 按保存顺序从新到旧列出本机备份，无记录时为空数组。 |
+| `GET /backups/latest` | 最近一份备份的元数据。 |
+| `GET /backups/latest/download` | 下载最近一份文件。 |
+| `GET /backups/{id}/download` | 下载指定历史文件。 |
+
+支持 JSON、INI、YAML、ZIP、二进制和自定义格式。服务不解析或解压文件。可用 `Content-Type` 指定文件类型，默认 `application/octet-stream`。直接发送文件，不使用 multipart、Base64 包装或 `Content-Encoding`。可选的 `X-Backup-Filename`（不带路径，最多 255 字节）、`X-Software-Version`、`X-Config-Version`（各 80 个字符）、`X-Backup-Note`（240 个字符）使用 UTF-8 百分号编码。可传 `X-SHA256` 供服务校验原始字节。
+
+元数据包含 `id`、`created`（Unix 秒）、`filename`、`contentType`、`size`（字节）、`sha256`（十六进制）、`softwareVersion`、`configVersion` 和 `note`。下载返回原始字节及 `X-Backup-ID`、`X-SHA256` 和 `Content-Length`。恢复时建议先选定记录，再按 ID 下载。设备应先校验大小、SHA-256 和配置兼容性，再替换本地文件，并保留本机凭据。
+
+无效文件或摘要返回 400，凭据无效返回 401，未启用返回 403，备份不存在或没有最新记录返回 404。项目归档或保留数量已满返回 409，超出大小限制返回 413，传输格式错误返回 415。并发传输繁忙时返回 429，请按 `Retry-After` 重试。
+
+### 运行设备端示例
+
+使用 Node.js 22 或更新版本。为设备设置环境变量 `UPDATE_ORIGIN`、`UPDATE_PROJECT` 和 `UPDATE_CLIENT_KEY`，再从仓库根目录运行[示例脚本](examples/device-backup.mjs)。
+
+```sh
+node examples/device-backup.mjs upload settings.json
+node examples/device-backup.mjs list
+node examples/device-backup.mjs restore latest restored.json
+```
+
+将 `latest` 换成历史记录的 `id` 即可恢复指定版本。默认只写入新文件。确认可替换目标时，追加 `--replace`，示例会先写入同目录临时文件再重命名。可设置 `SOFTWARE_VERSION`、`CONFIG_VERSION`、`BACKUP_NOTE` 和 `BACKUP_CONTENT_TYPE`。设置了 `CONFIG_VERSION` 时，示例拒绝恢复版本不匹配的文件。接入实际设备时还应按应用规则校验配置内容。
 
 ## 接口
 

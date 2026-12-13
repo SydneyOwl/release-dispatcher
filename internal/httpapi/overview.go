@@ -10,6 +10,7 @@ import (
 
 type projectOverview struct {
 	projectResponse
+	HasBackups    bool              `json:"hasBackups,omitempty"`
 	Current       *releaseReference `json:"current"`
 	LatestDraft   *releaseReference `json:"latestDraft"`
 	DraftCheck    string            `json:"draftCheck,omitempty"`
@@ -95,6 +96,11 @@ func (a *app) projectOverview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	items, err := projectOverviews(r.Context(), a.db, []project{p})
+	if err != nil {
+		internal(w, err)
+		return
+	}
+	items[0].HasBackups, err = a.db.HasDeviceBackups(r.Context(), p.Slug)
 	if err != nil {
 		internal(w, err)
 		return

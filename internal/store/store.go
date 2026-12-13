@@ -58,7 +58,7 @@ func Open(data string) (*Store, error) {
 		return nil, fmt.Errorf("migrate project targets: %w", err)
 	}
 	s := &Store{db: db}
-	if err := db.AutoMigrate(&Admin{}, &SetupCode{}, &Session{}, &Project{}, &Credential{}, &Release{}, &ReleaseShare{}, &SigningKey{}, &Activity{}, &GlobalSettings{}, &GitHubBinding{}); err != nil {
+	if err := db.AutoMigrate(&Admin{}, &SetupCode{}, &Session{}, &Project{}, &Credential{}, &DeviceBackup{}, &Release{}, &ReleaseShare{}, &SigningKey{}, &Activity{}, &GlobalSettings{}, &GitHubBinding{}); err != nil {
 		connection.Close()
 		return nil, fmt.Errorf("initialize storage: %w", err)
 	}

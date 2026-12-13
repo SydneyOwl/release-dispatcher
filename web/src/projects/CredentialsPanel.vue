@@ -15,6 +15,7 @@ const emit = defineEmits<{
   refresh: []
   action: [action: CredentialAction, credential: Credential]
   hide: [credential: Credential]
+  backups: [id: string]
 }>()
 </script>
 
@@ -30,6 +31,7 @@ const emit = defineEmits<{
       </div>
     </div>
     <p class="panel-body muted">
+      <template v-if="kind === 'client'">{{ t('每台设备使用独立的 Client Key。新凭据无法读取原凭据的备份。') }} </template>
       {{ kind === 'client' ? t('最近检查包含服务没有可用更新的情况。频繁检查的时间最多每分钟记录一次。') : t('轮换时先更新 CI 中的密钥，确认新 Key 上传成功后，再从新 Key 的记录撤销旧 Key。') }}
     </p>
     <p v-if="error" class="panel-body error" role="alert">{{ error }}</p>
@@ -42,6 +44,7 @@ const emit = defineEmits<{
           <tr role="row" v-for="credential in credentials" :key="credential.id">
             <td role="cell">
               <strong>{{ credential.name }}</strong>
+              <p v-if="kind === 'client'"><button class="text-button" @click="emit('backups', credential.id)">{{ t('查看备份（{count}）', { count: credential.backupCount ?? 0 }) }}</button></p>
               <p v-if="kind === 'upload'" class="muted">{{ credential.ciPlatform || t('未指定 CI 平台') }}</p>
               <p v-if="credential.note" class="muted credential-note">{{ credential.note }}</p>
               <p v-if="credential.replacesName" class="muted">{{ t('替换 {name}', { name: credential.replacesName }) }}</p>

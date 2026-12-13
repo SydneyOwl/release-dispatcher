@@ -78,6 +78,13 @@ func (a *app) deleteProject(w http.ResponseWriter, r *http.Request) {
 		if build >= 0 {
 			return issue(409, "project_has_releases", "此项目有发布历史，请使用归档。")
 		}
+		hasBackups, err := tx.HasDeviceBackups(ctx, slug)
+		if err != nil {
+			return err
+		}
+		if hasBackups {
+			return issue(409, "project_has_backups", "此项目仍有设备备份，请归档项目或先删除备份。")
+		}
 		digests, err = tx.DeleteProject(ctx, slug)
 		if err != nil {
 			return err

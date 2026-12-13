@@ -3,6 +3,7 @@ import { activityLabels, targetIDs, type ActivityFilters, type ProjectFilters, t
 export const tabs = [
   { id: 'releases', label: '版本发布' },
   { id: 'client', label: '客户端' },
+  { id: 'backups', label: '设备备份' },
   { id: 'signing', label: '签名公钥' },
   { id: 'upload', label: 'CI 上传密钥' },
   { id: 'settings', label: '项目设置' },
@@ -23,6 +24,8 @@ export interface Location {
   offset: number
   credentialOffset: number
   credentialStatus: string
+  backupDevice: string
+  backupStatus: string
   activity: boolean
   globalSettings: boolean
   activityOffset: number
@@ -42,7 +45,7 @@ export function readLocation(): Location {
   const [path = '', query = ''] = window.location.hash.slice(1).split('?')
   const [, resource, slug, tab, tag] = path.split('/')
   const params = new URLSearchParams(query)
-  const tagValue = tag ?? params.get('release') ?? ''
+  const tagValue = (tab === 'releases' ? tag : undefined) ?? params.get('release') ?? ''
   return {
     slug: resource === 'projects' ? projectSlug(slug) : '',
     tab: tabs.find(item => item.id === tab)?.id ?? 'releases',
@@ -62,6 +65,8 @@ export function readLocation(): Location {
     offset: pageOffset(params.get('offset')),
     credentialOffset: pageOffset(params.get('credentials')),
     credentialStatus: allowed(params.get('credentialStatus'), ['active', 'revoked']),
+    backupDevice: tab === 'backups' && /^[A-Za-z0-9_-]{1,64}$/.test(tag ?? '') ? tag : '',
+    backupStatus: allowed(params.get('backupStatus'), ['with', 'empty', 'revoked']),
     activity: resource === 'activity',
     globalSettings: resource === 'settings',
     activityOffset: pageOffset(params.get('events')),
@@ -99,7 +104,8 @@ export function queryString(values: Record<string, string | number>): string {
 
 export function locationHash(location: Location): string {
   const path = location.globalSettings ? '/settings' : location.activity ? '/activity' : location.slug ? `/projects/${location.slug}/${location.tab}` : '/'
-  const detail = !location.globalSettings && location.slug && location.tab === 'releases' && location.tag ? `/${location.tag}` : ''
+  const detailID = location.tab === 'backups' ? location.backupDevice : location.tab === 'releases' ? location.tag : ''
+  const detail = !location.globalSettings && !location.activity && location.slug && detailID ? `/${detailID}` : ''
   return `#${path}${detail}${queryString({
     projectQ: location.projectFilters.q, target: location.projectFilters.target, projectStatus: location.projectFilters.status, projects: location.projectOffset,
     ...(location.activity ? {
@@ -107,6 +113,7 @@ export function locationHash(location: Location): string {
       from: location.activityFilters.from, to: location.activityFilters.to,
     } : {}),
     credentialStatus: location.credentialStatus,
+    backupStatus: location.tab === 'backups' && location.slug ? location.backupStatus : '',
     ...location.releaseFilters, offset: location.offset, credentials: location.credentialOffset,
     release: location.tab === 'releases' ? '' : location.tag,
   })}`

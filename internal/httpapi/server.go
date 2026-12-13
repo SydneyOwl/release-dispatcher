@@ -24,6 +24,7 @@ type app struct {
 	limit, totpLimit       authLimiter
 	shareLimit             authLimiter
 	authSlots, uploadSlots chan struct{}
+	backupSlots            chan struct{}
 	github                 *githubActionsClient
 	analysis               sync.Mutex
 }
@@ -39,6 +40,7 @@ func (a *app) localHTTP() bool {
 }
 
 func (a *app) routes(web string) http.Handler {
+	a.backupSlots = make(chan struct{}, 2)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		if err := a.db.Ping(r.Context()); err != nil {
@@ -92,6 +94,11 @@ func (a *app) routes(web string) http.Handler {
 	mux.HandleFunc("GET /api/admin/projects/{project}", a.adminHandler(a.projectOverview))
 	mux.HandleFunc("DELETE /api/admin/projects/{project}", a.adminHandler(a.deleteProject))
 	mux.HandleFunc("PUT /api/admin/projects/{project}/archive", a.adminHandler(a.setProjectArchive))
+	mux.HandleFunc("PUT /api/admin/projects/{project}/backup-settings", a.adminHandler(a.setBackupSettings))
+	mux.HandleFunc("GET /api/admin/projects/{project}/backups", a.adminHandler(a.listBackupDevices))
+	mux.HandleFunc("GET /api/admin/projects/{project}/backups/{credential}", a.adminHandler(a.adminBackupHistory))
+	mux.HandleFunc("GET /api/admin/projects/{project}/backups/{credential}/{id}/download", a.adminHandler(a.adminBackupDownload))
+	mux.HandleFunc("DELETE /api/admin/projects/{project}/backups/{credential}/{id}", a.adminHandler(a.deleteBackup))
 	mux.HandleFunc("GET /api/admin/projects/{project}/github", a.adminHandler(a.getGitHubBinding))
 	mux.HandleFunc("PUT /api/admin/projects/{project}/github", a.adminHandler(a.setGitHubBinding))
 	mux.HandleFunc("DELETE /api/admin/projects/{project}/github", a.adminHandler(a.deleteGitHubBinding))
@@ -135,6 +142,10 @@ func (a *app) routes(web string) http.Handler {
 	mux.HandleFunc("POST /api/v1/projects/{project}/releases/{tag}", a.publishCI)
 	mux.HandleFunc("GET /api/v1/projects/{project}/latest", a.latest)
 	mux.HandleFunc("GET /api/v1/projects/{project}/ota", a.esp32OTA)
+	mux.HandleFunc("POST /api/v1/projects/{project}/backups", a.uploadBackup)
+	mux.HandleFunc("GET /api/v1/projects/{project}/backups", a.deviceBackupHistory(false))
+	mux.HandleFunc("GET /api/v1/projects/{project}/backups/latest", a.deviceBackupHistory(true))
+	mux.HandleFunc("GET /api/v1/projects/{project}/backups/{id}/download", a.deviceBackupDownload)
 	mux.HandleFunc("GET /api/v1/projects/{project}/releases/{build}/artifact", a.download)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) { notFound(w) })
 

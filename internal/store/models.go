@@ -28,6 +28,8 @@ type Session struct {
 }
 
 type Project struct {
+	Backups BackupSettings `gorm:"embedded;embeddedPrefix:backup_" json:"backups"`
+
 	SkipArtifactChecks bool   `gorm:"not null;default:false" json:"-"`
 	ArtifactScript     string `gorm:"not null;default:''" json:"-"`
 	ArtifactScriptSHA  string `gorm:"not null;default:''" json:"artifactScriptSHA256,omitempty"`
@@ -57,6 +59,9 @@ type Credential struct {
 	Created    int64    `gorm:"not null;index:credentials_project,priority:3,sort:desc" json:"created"`
 	Revoked    *int64   `json:"revoked"`
 	HiddenAt   *int64   `json:"-"`
+
+	// Populated only for the client credential list.
+	BackupCount int `gorm:"-" json:"backupCount,omitempty"`
 }
 
 type Release struct {

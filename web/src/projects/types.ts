@@ -67,6 +67,7 @@ export interface Project {
   artifactScriptSHA256?: string
   apkPackage?: string
   apkCertificate?: string
+  backups: BackupSettings
 }
 export interface ReleaseReference { tag: string; build: number; published: number | null }
 export interface GitHubArtifact { repository: string; runId: string; attempt: number; sha: string }
@@ -86,6 +87,7 @@ export const checkLabels: Record<CheckStatus, string> = {
   missing: '待上传', verified: '校验通过', skipped: '未启用校验', required: '需重新校验',
 }
 export interface ProjectOverview extends Project {
+  hasBackups?: boolean
   current: ReleaseReference | null
   latestDraft: ReleaseReference | null
   draftCheck?: CheckStatus
@@ -123,6 +125,7 @@ export type ReleaseAction = 'artifact' | 'publish' | 'withdraw' | 'notes' | 'del
 export interface Page<T> { items: T[]; next: number | null }
 
 export interface Credential {
+  backupCount?: number
   id: string
   name: string
   note: string
@@ -136,6 +139,41 @@ export interface Credential {
   replacementUsed?: boolean
 }
 export type CredentialAction = 'credentialNote' | 'rotate' | 'completeRotation' | 'revoke'
+
+export interface BackupSettings {
+  enabled: boolean
+  limitMiB: number
+  keep: number
+  dedupe: boolean
+  autoClean: boolean
+}
+
+export interface Backup {
+  id: string
+  created: number
+  size: number
+  sha256: string
+  filename: string
+  contentType: string
+  softwareVersion: string
+  configVersion: string
+  note: string
+}
+
+export interface BackupDevice {
+  id: string
+  name: string
+  revoked: number | null
+  latest: number | null
+  softwareVersion: string
+  count: number
+  size: number
+}
+
+export interface BackupList extends Page<BackupDevice> {
+  totals: { devices: number; withBackups: number; count: number; size: number }
+}
+export interface BackupHistory { device: Credential; items: Backup[] }
 
 export interface SigningKey {
   fingerprint: string
@@ -154,7 +192,7 @@ export interface Activity {
   project: string
   at: number
   action: string
-  source: 'web' | 'actions'
+  source: 'web' | 'actions' | 'device'
   ciPlatform?: string
   actor: string
   actorId?: string
@@ -171,6 +209,12 @@ export const activityLabels: Record<string, string> = {
   project_archived: '归档项目',
   project_restored: '恢复项目',
   settings_changed: '修改项目设置',
+  backup_settings_changed: '修改备份设置',
+  backup_uploaded: '上传备份',
+  backup_duplicate: '跳过重复备份',
+  backup_downloaded: '下载备份',
+  backup_deleted: '删除备份',
+  backup_pruned: '自动清理旧备份',
   draft_created: '新建草稿',
   draft_edited: '编辑草稿',
   draft_deleted: '删除草稿',

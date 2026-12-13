@@ -43,17 +43,23 @@ func pageOffset(r *http.Request) int {
 	return offset
 }
 
-func writePage[T any](w http.ResponseWriter, items []T, offset int) {
+type page[T any] struct {
+	Items []T  `json:"items"`
+	Next  *int `json:"next"`
+}
+
+func newPage[T any](items []T, offset int) page[T] {
 	var next *int
 	if len(items) > 50 {
 		cursor := offset + 50
 		next = &cursor
 		items = items[:50]
 	}
-	jsonResponse(w, 200, struct {
-		Items []T  `json:"items"`
-		Next  *int `json:"next"`
-	}{items, next})
+	return page[T]{items, next}
+}
+
+func writePage[T any](w http.ResponseWriter, items []T, offset int) {
+	jsonResponse(w, 200, newPage(items, offset))
 }
 
 type projectVerificationInput struct {
@@ -105,6 +111,7 @@ func (a *app) createProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := project{Slug: input.Slug, Name: strings.TrimSpace(input.Name), Target: input.Target, Created: time.Now().Unix()}
+	p.Backups = store.DefaultBackupSettings()
 	_, validTarget := store.LookupReleaseTarget(p.Target)
 	if !slugPattern.MatchString(p.Slug) || !validName(p.Name) || !validTarget {
 		problem(w, 400, "invalid_project", "请检查项目名称、标识和更新目标。")

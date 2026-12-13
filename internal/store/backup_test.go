@@ -36,6 +36,13 @@ func TestBackupRestoresIntoEmptyDataDirectory(t *testing.T) {
 	if _, err := db.CreateProject(ctx, Project{Slug: "desk", Name: "Desk", Target: "linux-x64", Created: 1}); err != nil {
 		t.Fatal(err)
 	}
+	if err := db.CreateCredential(ctx, Credential{ID: "client", Kind: "client", Project: "desk", Digest: []byte("digest")}); err != nil {
+		t.Fatal(err)
+	}
+	backup := DeviceBackup{Project: "desk", CredentialID: "client", BackupMetadata: BackupMetadata{ID: "copy"}, Sealed: []byte("sealed payload")}
+	if err := db.CreateDeviceBackup(ctx, backup); err != nil {
+		t.Fatal(err)
+	}
 	for _, v := range []Release{
 		{Project: "desk", Tag: "v1.0.0", Build: 1000000, Digest: digest, Size: int64(len(content))},
 		{Project: "desk", Tag: "v1.0.1", Build: 1000001, Digest: missing, Size: 1},
@@ -91,7 +98,49 @@ func TestBackupRestoresIntoEmptyDataDirectory(t *testing.T) {
 	if v, err := copyDB.Release(ctx, "desk", "v1.0.0"); err != nil || v.Digest != digest {
 		t.Fatal("the restored database must contain the release")
 	}
+	if v, err := copyDB.DeviceBackup(ctx, "desk", "client", "latest"); err != nil || v.ID != backup.ID || !bytes.Equal(v.Sealed, backup.Sealed) {
+		t.Fatal("the restored database must contain the encrypted device backup")
+	}
 	if body, err := os.ReadFile(filepath.Join(restored, "artifacts", digest)); err != nil || !bytes.Equal(body, content) {
 		t.Fatal("the restored artifact must match the original")
+	}
+}
+
+func TestExistingProjectGetsOptInBackupDefaults(t *testing.T) {
+	data := t.TempDir()
+	db, err := Open(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	ctx := t.Context()
+	if _, err := db.CreateProject(ctx, Project{Slug: "existing", Name: "Existing", Target: "esp32"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.CreateCredential(ctx, Credential{ID: "client", Kind: "client", Project: "existing", Digest: []byte("digest")}); err != nil {
+		t.Fatal(err)
+	}
+	for _, col := range []string{"enabled", "limit_mib", "keep", "dedupe", "auto_clean"} {
+		if err := db.db.Exec("ALTER TABLE projects DROP COLUMN backup_" + col).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.db.Migrator().DropTable(&DeviceBackup{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	migrated, err := Open(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer migrated.Close()
+	p, err := migrated.Project(ctx, "existing")
+	if err != nil || p.Backups != DefaultBackupSettings() {
+		t.Fatalf("migration: %+v, %v", p, err)
+	}
+	if _, err := migrated.ActiveCredential(ctx, p.Slug, "client", []byte("digest")); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -23,6 +23,24 @@ func (s *Store) Credentials(ctx context.Context, project, kind, status string, o
 	err := query.Order(clause.OrderBy{Columns: []clause.OrderByColumn{
 		{Column: clause.Column{Name: "created"}, Desc: true}, {Column: clause.Column{Name: "id"}, Desc: true},
 	}}).Offset(offset).Limit(limit).Find(&items).Error
+	if err != nil || kind != "client" || len(items) == 0 {
+		return items, err
+	}
+	byID := make(map[string]*Credential, len(items))
+	ids := make([]string, len(items))
+	for i := range items {
+		ids[i] = items[i].ID
+		byID[ids[i]] = &items[i]
+	}
+	var counts []struct {
+		CredentialID string
+		Count        int
+	}
+	err = s.db.WithContext(ctx).Model(&DeviceBackup{}).Select("credential_id, COUNT(*) AS count").
+		Where("project = ? AND credential_id IN ?", project, ids).Group("credential_id").Scan(&counts).Error
+	for _, row := range counts {
+		byID[row.CredentialID].BackupCount = row.Count
+	}
 	return items, err
 }
 

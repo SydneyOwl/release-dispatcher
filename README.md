@@ -7,6 +7,7 @@ Release Dispatcher is a self-hosted service for software releases and updates. P
 - [Deployment and first-time setup](#deployment)
 - [Create a project and manage releases](#create-a-project)
 - [GitHub Actions](#github-actions)
+- [Device backups and restore](#device-backups-and-restore)
 - [Device setup](#device-setup) and [API](#api)
 - [License](#license)
 
@@ -95,7 +96,7 @@ The service can create a backup while releases and downloads continue. Run the f
 docker compose exec -T dispatcher release-dispatcher backup > rd-backup.tar
 ```
 
-The backup contains a consistent database snapshot, the master key, and every artifact referenced by the snapshot. The master key can decrypt signing private keys and GitHub tokens, so keep the backup in a protected location. Keep `-T` to preserve the binary output. The command reports missing artifacts on standard error.
+The backup contains a consistent database snapshot including device backups, the master key, and every artifact referenced by the snapshot. The master key can decrypt device backups, signing private keys and GitHub tokens, so keep the archive in a protected location. Keep `-T` to preserve the binary output. The command reports missing artifacts on standard error.
 
 The restore commands overwrite the contents of the data volume.
 
@@ -145,9 +146,9 @@ Open **Artifact analysis** in release details to compare the current artifact wi
 
 You can edit draft notes, replace artifacts, and delete drafts. Deleting a draft removes its record and artifact association so you can reuse the tag and build number. **Project settings** lets you edit the project name and verification options and provides GitHub Actions and device configuration templates.
 
-In **Project settings → Project management**, you can delete a project that has never published a release. Enter the project ID to confirm. Deletion removes the settings, credentials, and drafts and retains the activity log. Once a project has published a release, you can archive it, including when all its releases have been withdrawn.
+In **Project settings → Project management**, you can delete a project with no publication history and no device backups. Enter the project ID to confirm. Deletion removes the settings, credentials, and drafts and retains the activity log. You can archive projects with device backups or a publication history, even if all releases have been withdrawn.
 
-Archiving pauses releases, device updates, and share downloads. Administrators can still view release history and download artifacts. To restore a project, select **Archived** in **Project overview** and open its settings. Devices can then receive available releases, and downloads resume on share links that are still valid.
+Archiving pauses releases, device updates, share downloads, device backups and restores. Administrators can still view release history, download artifacts and manage backups. To restore a project, select **Archived** in **Project overview** and open its settings. Devices can then receive available releases, and downloads resume on share links that are still valid.
 
 ### Share release artifacts
 
@@ -293,6 +294,47 @@ Send `GET /api/v1/projects/{project}/ota?current_build=1002003` with `Authorizat
 ESP-IDF `esp_https_ota` can use the same endpoint. Devices supply their own networking; H2 and P4 require external connectivity. Direct OTA authenticates the server through HTTPS, with digests for integrity. To verify RD's Ed25519 signatures, fetch `latest`, verify the original Base64-decoded manifest bytes and its project, target, and build, then download that fixed build and verify its size and SHA-256. Use the fixed-build artifact endpoint for downloads spanning multiple requests so a new release cannot change the image between requests.
 
 The existing CI upload Action supports ESP32: point `artifact` to the application `.bin` and omit `build`. Project settings include a copyable device request template.
+
+## Device backups and restore
+
+Enable backups in **Device backups → Backup settings** or **Project settings → Device backups**. Backups start disabled for new and existing projects. The service saves only explicit backup uploads. Ordinary configuration changes, update checks and OTA downloads never trigger backups.
+
+- Issue a separate Client Key to each device. A device can access only the backups of its original key in that project. Devices sharing a key share a history. A replacement key cannot retrieve backups after loss or revocation. CI upload keys have no access.
+- The default file limit is **1 MiB** (adjustable from 1 to 16 MiB), independent of the artifact limit. Each device retains **10 backups** by default (1–20). Consecutive identical files reuse the latest record, including its timestamp and note, unless you turn off deduplication.
+- By default, saving a new backup removes the oldest entries above the limit for that device. Lowering the limit leaves current records in place until the next new backup. Disable automatic cleanup to reject new backups when full.
+- Administrators can filter devices in **Device backups** or open a device's history from **Clients** to inspect metadata, download files and confirm deletions. Disabling backups, archiving a project, revoking or hiding a key preserves the files. The **Activity log** records uploads, skipped duplicates, downloads, deletion, automatic cleanup and settings changes. A download records delivery of a file. Only the device can apply it.
+
+The service encrypts file bytes with AES-GCM in SQLite, binding the project, credential ID and backup ID as authenticated data. Metadata such as filenames, versions, notes, sizes and SHA-256 digests remains readable. Exclude secrets from both the file and its metadata, including `update_client_key` in `calendar.conf`. Administrators can download decrypted files.
+
+### Device backup API
+
+All paths below are relative to `/api/v1/projects/{project}`. Send `Authorization: Bearer <Client Key>` with every request.
+
+| Method and path | Result |
+| --- | --- |
+| `POST /backups` | Send one nonempty file as the raw body. Returns 201 and metadata on creation, or 200 with `duplicate: true` when reusing the latest record. |
+| `GET /backups` | Returns the device's history in `items`, newest first. An empty history returns an empty array. |
+| `GET /backups/latest` | Metadata of the latest backup. |
+| `GET /backups/latest/download` | Download the latest file. |
+| `GET /backups/{id}/download` | Download a specific backup. |
+
+Send JSON, INI, YAML, ZIP, binary or custom files. The service preserves the bytes without parsing or unpacking them. `Content-Type` defaults to `application/octet-stream`. Omit multipart framing, Base64 wrapping and `Content-Encoding`. Optional headers use percent-encoded UTF-8 for `X-Backup-Filename` (no path, up to 255 bytes), `X-Software-Version` and `X-Config-Version` (80 characters each), and `X-Backup-Note` (240 characters). Send `X-SHA256` to verify the upload against a hex digest of the original bytes.
+
+Metadata includes `id`, `created` (Unix seconds), `filename`, `contentType`, `size` (bytes), `sha256` (hex), `softwareVersion`, `configVersion` and `note`. Downloads return raw bytes with `X-Backup-ID`, `X-SHA256` and `Content-Length`. Select a record and download by ID to keep the selection stable. Check size, SHA-256 and format compatibility before replacing local settings. Keep the original device credential.
+
+Invalid data or digests return 400, invalid credentials 401, disabled backups 403, and missing backups 404. Archived projects and full histories with cleanup disabled return 409. Oversized files return 413 and unsupported transfer formats 415. For 429 responses, retry after the interval in `Retry-After`.
+
+### Run the device example
+
+Use Node.js 22 or later. Set `UPDATE_ORIGIN`, `UPDATE_PROJECT` and `UPDATE_CLIENT_KEY` in the device's environment. Run the [example](examples/device-backup.mjs) from the repository root.
+
+```sh
+node examples/device-backup.mjs upload settings.json
+node examples/device-backup.mjs list
+node examples/device-backup.mjs restore latest restored.json
+```
+
+Replace `latest` with a backup `id` to select a specific version. The example writes a new file by default. To replace an existing file, append `--replace` to stage a temporary file in the same directory and rename it into place. Optional environment variables are `SOFTWARE_VERSION`, `CONFIG_VERSION`, `BACKUP_NOTE` and `BACKUP_CONTENT_TYPE`. Setting `CONFIG_VERSION` also rejects restores with a different config version. Add application-specific validation before applying the file on a real device.
 
 ## API
 
