@@ -247,7 +247,7 @@ After building the artifact, call this project's upload action from the same job
 
 ```yaml
 - name: Publish to Release Dispatcher
-  uses: SydneyOwl/release-dispatcher@v1
+  uses: SydneyOwl/release-dispatcher@v2
   with:
     origin: ${{ vars.UPDATE_ORIGIN }}
     project: ${{ vars.UPDATE_PROJECT }}
@@ -258,7 +258,7 @@ After building the artifact, call this project's upload action from the same job
 
 Set `origin` to your Release Dispatcher HTTPS origin and `project` to the project ID. Use a CI upload key issued in the project console as `upload_key`. Use the `vMAJOR.MINOR.PATCH` format for `tag`. Set `artifact` to an absolute path or a path relative to the calling GitHub workspace. Android APKs also need `build`, which must match the APK's `versionCode`.
 
-Push this project to GitHub and publish a `v1` tag containing `action.yml` before pushing or running the client workflow that references it. If this project is private, grant the calling repository access under **Settings → Actions → General → Access** and check that the caller's Actions policy permits this action. Use `v1` for the action and `release-dispatcher-vMAJOR.MINOR.PATCH` to build the service image.
+Push this project to GitHub and publish a `v2` tag containing `action.yml` before pushing or running the client workflow that references it. If this project is private, grant the calling repository access under **Settings → Actions → General → Access** and check that the caller's Actions policy permits this action. Use `v2` for the action and `release-dispatcher-vMAJOR.MINOR.PATCH` to build the service image.
 
 ### Kindle and Android artifacts
 

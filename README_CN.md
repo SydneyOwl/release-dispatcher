@@ -246,7 +246,7 @@ return true
 
 ```yaml
 - name: Publish to Release Dispatcher
-  uses: SydneyOwl/release-dispatcher@v1
+  uses: SydneyOwl/release-dispatcher@v2
   with:
     origin: ${{ vars.UPDATE_ORIGIN }}
     project: ${{ vars.UPDATE_PROJECT }}
@@ -257,7 +257,7 @@ return true
 
 `origin` 填 Release Dispatcher 的 HTTPS origin，`project` 填项目标识，`upload_key` 使用项目后台签发的 CI 上传密钥。`tag` 使用 `vMAJOR.MINOR.PATCH`。`artifact` 支持绝对路径或相对调用方 GitHub 工作区的路径。Android APK 还需传 `build`，其值必须与 APK 的 `versionCode` 一致。
 
-先推送本项目到 GitHub，并发布包含 `action.yml` 的 `v1` 标签，再推送或运行引用该标签的客户端工作流。如果本项目使用私有仓库，需在 **Settings → Actions → General → Access** 授权调用方仓库访问，并确认调用方的 Actions 策略允许使用此 Action。`v1` 用于 Action，构建服务镜像时使用 `release-dispatcher-vMAJOR.MINOR.PATCH`。
+先推送本项目到 GitHub，并发布包含 `action.yml` 的 `v2` 标签，再推送或运行引用该标签的客户端工作流。如果本项目使用私有仓库，需在 **Settings → Actions → General → Access** 授权调用方仓库访问，并确认调用方的 Actions 策略允许使用此 Action。`v2` 用于 Action，构建服务镜像时使用 `release-dispatcher-vMAJOR.MINOR.PATCH`。
 
 ### Kindle 和 Android 产物
 

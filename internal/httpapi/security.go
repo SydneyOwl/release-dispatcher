@@ -302,35 +302,46 @@ func (a *app) login(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	var token string
-	err = a.db.Transaction(ctx, func(tx *store.Store) error {
-		if v.TOTP {
-			changed, err := tx.AdvanceTOTP(ctx, v.sealed, counter)
-			if err != nil {
-				return err
-			}
-			if !changed {
-				return issue(409, "login_changed", "安全设置已变更，请重新登录。")
-			}
-		} else {
-			current, err := tx.Admin(ctx)
-			if err != nil {
-				return err
-			}
-			if len(current.TOTP) != 0 {
-				return issue(428, "totp_required", "请输入验证器生成的六位验证码。")
-			}
-		}
-		var err error
-		token, err = createSession(ctx, tx, now)
-		return err
-	})
+	token, err := a.finishLogin(ctx, v, counter, now)
 	if err != nil {
 		report(w, err)
 		return
 	}
 	a.setSession(w, token, int(sessionLifetime.Seconds()))
 	jsonResponse(w, 200, v)
+}
+
+func (a *app) finishLogin(ctx context.Context, verified account, counter int64, now time.Time) (string, error) {
+	var token string
+	err := a.db.Transaction(ctx, func(tx *store.Store) error {
+		// Password verification runs outside the transaction, so a password change may have committed since.
+		changedError := issue(409, "login_changed", "安全设置已变更，请重新登录。")
+		current, err := tx.Admin(ctx)
+		if errors.Is(err, store.ErrNotFound) {
+			return changedError
+		}
+		if err != nil {
+			return err
+		}
+		if current.Username != verified.Name || !bytes.Equal(current.PasswordSalt, verified.salt) ||
+			subtle.ConstantTimeCompare(current.PasswordHash, verified.hash) != 1 {
+			return changedError
+		}
+		if verified.TOTP {
+			changed, err := tx.AdvanceTOTP(ctx, verified.sealed, counter)
+			if err != nil {
+				return err
+			}
+			if !changed {
+				return changedError
+			}
+		} else if len(current.TOTP) != 0 {
+			return issue(428, "totp_required", "请输入验证器生成的六位验证码。")
+		}
+		token, err = createSession(ctx, tx, now)
+		return err
+	})
+	return token, err
 }
 
 func (a *app) totpSetup(w http.ResponseWriter, r *http.Request, session []byte) {
