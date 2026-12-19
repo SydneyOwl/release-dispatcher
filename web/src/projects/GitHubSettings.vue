@@ -77,7 +77,7 @@ onMounted(load)
       <fieldset class="github-fields" :disabled="busy">
         <label>{{ t('GitHub 仓库') }}<input v-model="repository" placeholder="owner/repo" maxlength="140" spellcheck="false" required></label>
         <label>Workflow<input v-model="workflow" :placeholder="t('release.yml 或 Workflow 编号')" maxlength="132" spellcheck="false" required></label>
-        <label>{{ t('发布 Tag 前缀（可选）') }}<input v-model="tagPrefix" :placeholder="t('例如 kv-app-v')" maxlength="80" spellcheck="false"></label>
+        <label>{{ t('发布 Tag 前缀（可选）') }}<input v-model="tagPrefix" :placeholder="t('例如 app-v')" maxlength="80" spellcheck="false"></label>
         <label>{{ t('GitHub Token（公开仓库可留空）') }}
           <input v-model="token" type="password" autocomplete="new-password" maxlength="255"
                  :placeholder="keptToken ? t('留空保留现有 Token') : t('私有仓库需要 Actions 读取权限')"

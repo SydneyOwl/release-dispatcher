@@ -84,7 +84,11 @@ return true</code></pre>
       </section>
       <section class="panel settings-panel device-panel">
         <div class="content-heading">
-          <div><h2>{{ t('设备配置') }}</h2><p v-if="androidUpdater || kindle" class="muted">{{ androidUpdater ? t('Android 启动页 → 凭据设置') : 'Kindle · calendar.conf' }}</p></div>
+          <div>
+            <h2>{{ t('设备配置') }}</h2>
+            <p v-if="androidUpdater" class="muted">{{ t('Android 启动页 → 凭据设置') }}</p>
+            <p v-else-if="kindle" class="muted">{{ t(platforms.kindle.otaHint) }}</p>
+          </div>
         </div>
         <p v-if="androidUpdater" class="device-instruction">{{ t('点启动页齿轮，填入为该设备创建的更新 Client Key。进入应用后，在设置中检查更新。') }}</p>
         <pre v-else-if="kindle" class="config-inline"><code>{{ device }}</code></pre>

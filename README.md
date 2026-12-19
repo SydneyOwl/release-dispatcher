@@ -2,7 +2,9 @@
 
 English · [简体中文](README_CN.md)
 
-Release Dispatcher is a self-hosted service for software releases and updates. Publish artifacts through the web console or your CI platform, deliver signed update manifests to devices, and share specific releases by link. It supports Android, Kindle Voyage, ESP32 OTA, Windows, Linux, and macOS. The service runs in a single container, with the database and artifacts stored in `/data`. Each project has its own credentials and signing key.
+Release Dispatcher is a self-hosted service for software releases and updates. Publish artifacts through the web console or your CI platform, deliver signed update manifests to devices, and share specific releases by link. It supports Android, ESP32 OTA, Windows, Linux, and macOS. The service runs in a single container, with the database and artifacts stored in `/data`. Each project has its own credentials and signing key.
+
+**Kindle Voyage OTA** updates only a custom client I wrote for the Kindle Voyage. Most users can skip this option.
 
 - [Deployment and first-time setup](#deployment)
 - [Create a project and manage releases](#create-a-project)
@@ -129,7 +131,7 @@ The command removes files with no version references and temporary files left by
 | Linux | x64, ARM64 | Any single file |
 | macOS | x64, ARM64 | Any single file |
 | Android | ARM64, ARMv7, x64, x86 | APK |
-| Kindle Voyage | ARMv7 | Static ELF |
+| Kindle Voyage (custom client) | ARMv7 | Static ELF |
 | ESP32 | ESP32, S2, S3, C2, C3, C5, C6, C61, H2, P4 | Application firmware `.bin` |
 
 Web and CI uploads for all projects share the single-file limit under **Global settings → Artifact uploads**. The default is 128 MiB.
@@ -198,7 +200,7 @@ The per-read limit applies to raw bytes and decompressed ZIP entries. If you low
 
 ### Device credentials and CI upload keys
 
-**Clients** shows the purpose, creation time, revocation time, and most recent successful update check for each credential. A response with no available update still counts as a successful check. The service updates each credential's record at most once per minute. When you create a Kindle credential, you can copy a `calendar.conf` update configuration that includes it.
+**Clients** shows the purpose, creation time, revocation time, and most recent successful update check for each credential. A response with no available update still counts as a successful check. The service updates each credential's record at most once per minute. When you create a credential for the custom Kindle Voyage client, you can copy the update configuration with the key included.
 
 Under **Clients → Create clients in bulk**, generate numbered names such as `Device-001` from a prefix and starting number, or paste one name per line. Each batch accepts 1–100 clients and an optional shared note. If a name repeats in the batch or matches an active client in the project, the entire batch is rejected.
 
@@ -234,10 +236,7 @@ Usage tracking and the activity log begin collecting data when enabled. Older cr
 
 In **Project settings → GitHub Actions build status**, enter the GitHub repository (`owner/repo`) and the workflow filename or ID. Optionally enter a release tag prefix to filter push runs by ref name. Leave the prefix blank to see recent runs of that workflow. Public repositories can be read anonymously. For a private repository, provide a fine-grained GitHub token with only `Actions: Read` access to that repository. Release Dispatcher encrypts the token before storing it.
 
-| Project | Workflow | Release tag prefix |
-| --- | --- | --- |
-| Kindle Voyage | `release-kv-app.yml` | `kv-app-v` |
-| Android | `android-release.yml` | `android-v` |
+For example, an Android project might use `android-release.yml` as the workflow filename and `android-v` as the release tag prefix.
 
 Expand the **Source** column in release history or open release details to see the GitHub Actions run and commit. Release Dispatcher links uploads to runs using the repository, run ID, and attempt number recorded by the upload action. Recent runs with no matching release appear in a collapsible section at the bottom of release history. Active runs refresh about every 30 seconds. CI releases without a platform label or GitHub run metadata show **CI**.
 
@@ -264,25 +263,22 @@ Set `origin` to your Release Dispatcher HTTPS origin and `project` to the projec
 
 Push this project to GitHub and publish a `v2` tag containing `action.yml` before pushing or running the client workflow that references it. If this project is private, grant the calling repository access under **Settings → Actions → General → Access** and check that the caller's Actions policy permits this action. Use `v2` for the action and `release-dispatcher-vMAJOR.MINOR.PATCH` to build the service image.
 
-### Kindle and Android artifacts
+### Android artifacts
 
-Owl Assistant's Kindle and Android workflows build artifacts in the repository containing the client source and upload them to this service. Set the following variables and secrets in the `owl-assistant` repository.
+Owl Assistant's Android workflow builds the APK in the client repository and uploads it to this service. Set the following variables and secrets in that repository.
 
 | Location | Name | Value |
 | --- | --- | --- |
 | Variables | `UPDATE_ORIGIN` | Update service HTTPS origin |
-| Variables | `KINDLE_UPDATE_PROJECT` | Kindle project ID |
-| Variables | `KINDLE_UPDATE_PUBLIC_KEY` | Raw Kindle public key in Base64 |
 | Variables | `ANDROID_UPDATE_PROJECT` | Android project ID |
 | Variables | `ANDROID_UPDATE_PUBLIC_KEY` | Raw Android public key in Base64 |
-| Secrets | `KINDLE_UPDATE_UPLOAD_KEY` | Kindle project's CI upload key |
 | Secrets | `ANDROID_UPDATE_UPLOAD_KEY` | Android project's CI upload key |
 
-Push `kv-app-vMAJOR.MINOR.PATCH` or `android-vMAJOR.MINOR.PATCH` to publish. Android continues to use the existing APK signing configuration and uses the workflow run number as `versionCode`. [APK signing instructions](https://github.com/SydneyOwl/owl-assistant/blob/master/docs/android-release.md)
+Push `android-vMAJOR.MINOR.PATCH` to publish. Android continues to use the existing APK signing configuration and uses the workflow run number as `versionCode`. [APK signing instructions](https://github.com/SydneyOwl/owl-assistant/blob/master/docs/android-release.md)
 
 ## Device setup
 
-In Kindle's `calendar.conf`, `url` and `client_key` are for Calendar. Set `update_url`, `update_project`, and `update_client_key` for Release Dispatcher. [kv-app documentation](https://github.com/SydneyOwl/owl-assistant/blob/master/backend_services/kindle-calendar/kindle/kv-app/README.md)
+If you use the custom Kindle Voyage client, you can copy its OTA configuration template from **Project settings → Device setup**. Other users can skip this step.
 
 On the Android startup screen, tap the gear icon and save the device Client Key issued for the update project. After entering the app, open **Settings → App updates**, check for an update, and tap **Download and install**. Android may ask you to allow OwlAssistant to install apps. If prompted, grant the permission, then return to the dialog and tap **Install update**.
 
@@ -308,7 +304,7 @@ Enable backups in **Device backups → Backup settings** or **Project settings �
 - By default, saving a new backup removes the oldest entries above the limit for that device. Lowering the limit leaves current records in place until the next new backup. Disable automatic cleanup to reject new backups when full.
 - Administrators can filter devices in **Device backups** or open a device's history from **Clients** to inspect metadata, download files and confirm deletions. Disabling backups, archiving a project, revoking or hiding a key preserves the files. The **Activity log** records uploads, skipped duplicates, downloads, deletion, automatic cleanup and settings changes. A download records delivery of a file. Only the device can apply it.
 
-The service encrypts file bytes with AES-GCM in SQLite, binding the project, credential ID and backup ID as authenticated data. Metadata such as filenames, versions, notes, sizes and SHA-256 digests remains readable. Exclude secrets from both the file and its metadata, including `update_client_key` in `calendar.conf`. Administrators can download decrypted files.
+The service encrypts file bytes with AES-GCM in SQLite, binding the project, credential ID and backup ID as authenticated data. Metadata such as filenames, versions, notes, sizes and SHA-256 digests remains readable. Exclude Client Keys and other secrets from both the file and its metadata. Administrators can download decrypted files.
 
 ### Device backup API
 
@@ -348,7 +344,7 @@ Devices authenticate with `Authorization: Bearer <Client Key>`.
 - `GET /api/v1/projects/{project}/releases/{build}/artifact` downloads the artifact for an available build.
 - `GET /api/v1/projects/{project}/ota?current_build={build}` downloads a higher ESP32 application build, or returns 304 when none is available. Supports HEAD and Range; use fixed-build artifact URLs for downloads spanning multiple requests.
 
-CI platforms use `Authorization: Bearer <API Key>` and `Content-Type: application/octet-stream` to upload an artifact and publish it with `POST /api/v1/projects/{project}/releases/{tag}`. Android requests also include `X-Release-Build`. You can supply a percent-encoded UTF-8 filename with `X-Artifact-Filename`. Both Owl Assistant workflows use this project's publishing action.
+CI platforms use `Authorization: Bearer <API Key>` and `Content-Type: application/octet-stream` to upload an artifact and publish it with `POST /api/v1/projects/{project}/releases/{tag}`. Android requests also include `X-Release-Build`. You can supply a percent-encoded UTF-8 filename with `X-Artifact-Filename`.
 
 Use `POST /api/admin/projects/{project}/releases/{tag}/withdraw` to withdraw a release. It requires an administrator session and a same-origin `Origin` header. Repeated requests return the same withdrawal record.
 

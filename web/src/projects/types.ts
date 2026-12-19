@@ -2,7 +2,11 @@ const desktopArtifact = {
   artifact: '产物文件', accept: '', builtin: false, verification: '',
 }
 export const platforms = {
-  kindle: { name: 'Kindle Voyage', icon: 'K', artifact: 'kv-app', accept: '', builtin: true, verification: '校验 ARM ELF 格式及产物内置的版本和项目公钥。' },
+  kindle: {
+    name: 'Kindle Voyage', icon: 'K', artifact: 'ARM ELF', accept: '', builtin: true,
+    verification: '校验 ARM ELF 格式及产物内置的版本和项目公钥。',
+    otaHint: 'Kindle Voyage OTA 仅用于更新本项目作者编写的专用客户端。大多数用户无需配置。',
+  },
   windows: { name: 'Windows', icon: 'W', ...desktopArtifact },
   linux: { name: 'Linux', icon: 'L', ...desktopArtifact },
   macos: { name: 'macOS', icon: 'M', ...desktopArtifact },

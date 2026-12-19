@@ -2,7 +2,9 @@
 
 [English](README.md) · 简体中文
 
-自托管的软件发布和更新服务。用网页或 CI 平台发布产物，为设备提供带签名的更新清单，也能用分享链接分发指定版本。支持 Android、Kindle Voyage、ESP32 OTA 以及 Windows、Linux 和 macOS。服务以单个容器部署，数据库和产物存放在 `/data`，各项目使用各自的凭据和签名密钥。
+自托管的软件发布和更新服务。用网页或 CI 平台发布产物，为设备提供带签名的更新清单，也能用分享链接分发指定版本。支持 Android、ESP32 OTA 以及 Windows、Linux 和 macOS。服务以单个容器部署，数据库和产物存放在 `/data`，各项目使用各自的凭据和签名密钥。
+
+**Kindle Voyage OTA** 只用于更新我为 Kindle Voyage 编写的客户端。大多数用户可以跳过这个选项。
 
 - [部署与首次设置](#部署)
 - [建立项目和管理版本](#在后台建立项目)
@@ -129,7 +131,7 @@ docker compose exec dispatcher release-dispatcher gc-artifacts
 | Linux | x64、ARM64 | 任意单个文件 |
 | macOS | x64、ARM64 | 任意单个文件 |
 | Android | ARM64、ARMv7、x64、x86 | APK |
-| Kindle Voyage | ARMv7 | 静态 ELF |
+| Kindle Voyage（专用客户端） | ARMv7 | 静态 ELF |
 | ESP32 | ESP32、S2、S3、C2、C3、C5、C6、C61、H2、P4 | 应用固件 `.bin` |
 
 所有项目的网页和 CI 上传共用 **全局设置 → 产物上传** 的单文件上限，默认 128 MiB。
@@ -197,7 +199,7 @@ return true
 
 ### 设备凭据和 CI 上传密钥
 
-**客户端**显示凭据的用途、创建和撤销时间，以及最近一次成功检查更新的时间。服务返回无可用更新也算一次成功检查，每个凭据的记录最多每分钟更新一次。创建 Kindle 设备凭据后，可直接复制包含该凭据的 `calendar.conf` 更新配置。
+**客户端**显示凭据的用途、创建和撤销时间，以及最近一次成功检查更新的时间。服务返回无可用更新也算一次成功检查，每个凭据的记录最多每分钟更新一次。为 Kindle Voyage 专用客户端创建凭据后，可直接复制包含该凭据的更新配置。
 
 在 **客户端 → 批量创建客户端** 中，可以按前缀和起始编号生成名称（如 `设备-001`），也可以每行粘贴一个名称。每批可创建 1–100 个客户端，可填写统一的用途备注。批内名称重复或与项目中已启用的客户端重名时，整批都不会创建。
 
@@ -233,10 +235,7 @@ return true
 
 打开 **项目设置 → GitHub Actions 构建状态**，填入 GitHub 仓库（`owner/repo`）和 Workflow 文件名或编号。可填写发布 Tag 前缀，按 push 运行的引用名筛选。留空时显示该 Workflow 的近期运行。公开仓库可匿名读取。私有仓库使用仅授予目标仓库 `Actions: Read` 的细粒度 GitHub Token，RD 在服务端加密保存。
 
-| 项目 | Workflow | 发布 Tag 前缀 |
-| --- | --- | --- |
-| Kindle Voyage | `release-kv-app.yml` | `kv-app-v` |
-| Android | `android-release.yml` | `android-v` |
+例如，Android 项目可填写 Workflow 文件名 `android-release.yml`，发布 Tag 前缀填 `android-v`。
 
 发布记录的 **来源** 列可展开对应的 GitHub Actions 运行和提交，版本详情也可展开查看。RD 按上传脚本记录的仓库、运行 ID 和重跑次数关联产物。尚无对应发布的近期运行集中在发布记录底部的折叠区，运行中的任务约每 30 秒刷新。没有平台标签和 GitHub 运行信息的 CI 发布显示 **CI**。
 
@@ -263,25 +262,22 @@ return true
 
 先推送本项目到 GitHub，并发布包含 `action.yml` 的 `v2` 标签，再推送或运行引用该标签的客户端工作流。如果本项目使用私有仓库，需在 **Settings → Actions → General → Access** 授权调用方仓库访问，并确认调用方的 Actions 策略允许使用此 Action。`v2` 用于 Action，构建服务镜像时使用 `release-dispatcher-vMAJOR.MINOR.PATCH`。
 
-### Kindle 和 Android 产物
+### Android 产物
 
-Owl Assistant 的 Kindle 和 Android 工作流在客户端源码所在仓库构建产物并上传到本服务。下表配置在 `owl-assistant` 仓库。
+Owl Assistant 的 Android 工作流在客户端源码所在仓库构建 APK 并上传到本服务。在该仓库配置以下变量和密钥。
 
 | 位置 | 名称 | 内容 |
 | --- | --- | --- |
 | Variables | `UPDATE_ORIGIN` | 升级服务 HTTPS origin |
-| Variables | `KINDLE_UPDATE_PROJECT` | Kindle 项目标识 |
-| Variables | `KINDLE_UPDATE_PUBLIC_KEY` | Kindle 项目的原始公钥（Base64） |
 | Variables | `ANDROID_UPDATE_PROJECT` | Android 项目标识 |
 | Variables | `ANDROID_UPDATE_PUBLIC_KEY` | Android 项目的原始公钥（Base64） |
-| Secrets | `KINDLE_UPDATE_UPLOAD_KEY` | Kindle 项目的 CI 上传密钥 |
 | Secrets | `ANDROID_UPDATE_UPLOAD_KEY` | Android 项目的 CI 上传密钥 |
 
-推送 `kv-app-vMAJOR.MINOR.PATCH` 或 `android-vMAJOR.MINOR.PATCH` 发版。Android 继续使用[现有的 APK 签名配置](https://github.com/SydneyOwl/owl-assistant/blob/master/docs/android-release.md)，工作流运行编号继续用作 `versionCode`。
+推送 `android-vMAJOR.MINOR.PATCH` 发版。Android 继续使用[现有的 APK 签名配置](https://github.com/SydneyOwl/owl-assistant/blob/master/docs/android-release.md)，工作流运行编号继续用作 `versionCode`。
 
 ## 设备设置
 
-Kindle 的 `calendar.conf` 中，`url` 和 `client_key` 对应 Calendar，`update_url`、`update_project` 和 `update_client_key` 对应更新中心。详见 [kv-app 文档](https://github.com/SydneyOwl/owl-assistant/blob/master/backend_services/kindle-calendar/kindle/kv-app/README.md)。
+如果你使用 Kindle Voyage 专用客户端，可在 **项目设置 → 设备配置** 复制 OTA 配置模板。其他用户可以跳过这一步。
 
 在 Android 启动页点齿轮，保存升级项目签发的设备 Client Key。进入应用后打开 **设置 → 应用更新**，在弹窗中检查更新，再点 **下载并安装**。首次安装时，系统可能要求允许 OwlAssistant 安装应用，授权后返回弹窗点 **安装更新**。
 
@@ -307,7 +303,7 @@ Kindle 的 `calendar.conf` 中，`url` 和 `client_key` 对应 Calendar，`updat
 - 默认在新增备份成功时清理该设备超出上限的最早记录。调低保留数量不会立即删除文件。关闭自动清理后，达到上限时拒绝新增备份。
 - 管理员可在 **设备备份** 筛选设备，或从 **客户端** 进入历史，查看详情、下载和确认删除。关闭功能、归档项目、撤销或隐藏凭据均保留已有备份。**操作记录** 可查上传、去重、下载、删除、自动清理和设置修改。下载记录只表示服务提供了文件，实际恢复由设备执行。
 
-服务将原始文件通过 AES-GCM 加密存入 SQLite，认证数据绑定项目、设备凭据 ID 和备份 ID。文件名、版本、备注、大小和 SHA-256 等元数据以明文存储。请从备份及元数据中排除 Client Key 和其他密钥，尤其是 `calendar.conf` 中的 `update_client_key`。管理员可以下载解密后的文件。
+服务将原始文件通过 AES-GCM 加密存入 SQLite，认证数据绑定项目、设备凭据 ID 和备份 ID。文件名、版本、备注、大小和 SHA-256 等元数据以明文存储。请从备份及元数据中排除 Client Key 和其他密钥。管理员可以下载解密后的文件。
 
 ### 设备接口
 
@@ -347,7 +343,7 @@ node examples/device-backup.mjs restore latest restored.json
 - `GET /api/v1/projects/{project}/releases/{build}/artifact` 下载指定在架构建的产物。
 - `GET /api/v1/projects/{project}/ota?current_build={build}` 为 ESP32 下载更高构建的应用固件，无更新返回 304。支持 HEAD 和 Range；多次分段下载应使用固定构建号的产物接口。
 
-CI 平台使用 `Authorization: Bearer <API Key>` 和 `Content-Type: application/octet-stream`，向 `POST /api/v1/projects/{project}/releases/{tag}` 上传产物并发布。Android 请求另传 `X-Release-Build`。可用 `X-Artifact-Filename` 提供百分号编码的 UTF-8 文件名。Owl Assistant 的两个工作流使用本项目的发布 Action。
+CI 平台使用 `Authorization: Bearer <API Key>` 和 `Content-Type: application/octet-stream`，向 `POST /api/v1/projects/{project}/releases/{tag}` 上传产物并发布。Android 请求另传 `X-Release-Build`。可用 `X-Artifact-Filename` 提供百分号编码的 UTF-8 文件名。
 
 后台下架接口为 `POST /api/admin/projects/{project}/releases/{tag}/withdraw`，需要管理员会话及同源 `Origin`。重复请求返回同一条下架记录。
 

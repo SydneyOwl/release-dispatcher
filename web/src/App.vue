@@ -161,7 +161,7 @@ const credentialHint = computed(() => {
     return t('将密钥保存在 CI 平台的机密变量中。GitHub Actions 使用 Secret {name}。', { name })
   }
   if (target === 'android-arm64') return t('到 Android 启动页的齿轮「凭据设置」保存此凭据。')
-  if (target === 'kindle-voyage') return t('将此凭据填入 Kindle calendar.conf 的 update_client_key。')
+  if (target === 'kindle-voyage') return t(platforms.kindle.otaHint)
   return t('使用此 Client Key 调用项目的更新和下载接口。')
 })
 
@@ -1041,10 +1041,15 @@ async function saveModal() {
     <form @submit.prevent="saveModal">
       <fieldset :disabled="modalBusy" class="dialog-form">
         <template v-if="mode === 'project' || mode === 'verification'">
-          <label>{{ t('项目名称') }}<input v-model="formName" :placeholder="t('例如 Kindle Voyage')" maxlength="80" required></label>
+          <label>{{ t('项目名称') }}<input v-model="formName" :placeholder="t('例如 我的应用')" maxlength="80" required></label>
           <template v-if="mode === 'project'">
-            <label>{{ t('项目标识') }}<input v-model="formSlug" :placeholder="t('例如 kindle-voyage')" pattern="[a-z0-9](?:[a-z0-9\-]{0,34}[a-z0-9])?" maxlength="36" required></label>
-            <label>{{ t('平台') }}<select v-model="formPlatform"><option v-for="(platform, value) in platforms" :key="value" :value="value">{{ t(platform.name) }}</option></select></label>
+            <label>{{ t('项目标识') }}<input v-model="formSlug" :placeholder="t('例如 my-app')" pattern="[a-z0-9](?:[a-z0-9\-]{0,34}[a-z0-9])?" maxlength="36" required></label>
+            <label>{{ t('平台') }}
+              <select v-model="formPlatform" :aria-describedby="formPlatform === 'kindle' ? 'kindle-ota-hint' : undefined">
+                <option v-for="(platform, value) in platforms" :key="value" :value="value">{{ t(platform.name) }}</option>
+              </select>
+            </label>
+            <p v-if="formPlatform === 'kindle'" id="kindle-ota-hint" class="muted">{{ t(platforms.kindle.otaHint) }}</p>
             <label>{{ t(formPlatform === 'esp32' ? '芯片型号' : '架构') }}<select v-model="formTarget"><option v-for="target in formArchitectures" :key="target" :value="target">{{ architectures[targets[target].arch] }}</option></select></label>
           </template>
           <template v-if="platforms[formPlatform].builtin">
