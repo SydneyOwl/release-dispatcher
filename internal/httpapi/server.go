@@ -113,6 +113,7 @@ func (a *app) routes(web string) http.Handler {
 	mux.HandleFunc("GET /api/admin/projects/{project}/signing/impact", a.adminHandler(a.signingImpact))
 	mux.HandleFunc("GET /api/admin/projects/{project}/credentials/{kind}", a.adminHandler(a.listCredentials))
 	mux.HandleFunc("POST /api/admin/projects/{project}/credentials/{kind}", a.adminHandler(a.createCredential))
+	mux.HandleFunc("POST /api/admin/projects/{project}/credentials/client/batch", a.adminHandler(a.createClientBatch))
 	mux.HandleFunc("DELETE /api/admin/projects/{project}/credentials/{kind}/{id}", a.adminHandler(a.revokeCredential))
 	mux.HandleFunc("POST /api/admin/projects/{project}/credentials/{kind}/{id}/hide", a.adminHandler(a.hideCredential))
 	mux.HandleFunc("PUT /api/admin/projects/{project}/credentials/{kind}/{id}", a.adminHandler(a.editCredential))

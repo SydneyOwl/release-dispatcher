@@ -48,6 +48,13 @@ func (s *Store) CreateCredential(ctx context.Context, value Credential) error {
 	return s.db.WithContext(ctx).Create(&value).Error
 }
 
+func (s *Store) ActiveClientName(ctx context.Context, project string, names []string) (string, error) {
+	var match Credential
+	err := s.credentials(ctx, project, "client").Select("name").
+		Where("revoked IS NULL AND name IN ?", names).Limit(1).Find(&match).Error
+	return match.Name, err
+}
+
 func (s *Store) Credential(ctx context.Context, project, kind, id string) (Credential, error) {
 	var credential Credential
 	err := s.credentials(ctx, project, kind).Omit("Digest").Where(map[string]any{"id": id}).Take(&credential).Error

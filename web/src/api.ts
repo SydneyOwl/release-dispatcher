@@ -13,6 +13,7 @@ const fallbackMessages: Record<string, string> = {
 }
 
 const detailedMessages: [RegExp, string, string[]][] = [
+  [/^项目中已有启用的客户端「(.+)」，请修改名称或起始编号。$/, '项目中已有启用的客户端「{name}」，请修改名称或起始编号。', ['name']],
   [/^构建号必须高于已发布过的最高构建号 (\d+)。$/, '构建号必须高于已发布过的最高构建号 {minimum}。', ['minimum']],
   [/^APK 包名为 (.+)，项目要求 (.+)。$/, 'APK 包名为 {actual}，项目要求 {expected}。', ['actual', 'expected']],
   [/^APK 必须包含 (.+) 原生库。$/, 'APK 必须包含 {abi} 原生库。', ['abi']],

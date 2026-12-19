@@ -200,6 +200,10 @@ The per-read limit applies to raw bytes and decompressed ZIP entries. If you low
 
 **Clients** shows the purpose, creation time, revocation time, and most recent successful update check for each credential. A response with no available update still counts as a successful check. The service updates each credential's record at most once per minute. When you create a Kindle credential, you can copy a `calendar.conf` update configuration that includes it.
 
+Under **Clients → Create clients in bulk**, generate numbered names such as `Device-001` from a prefix and starting number, or paste one name per line. Each batch accepts 1–100 clients and an optional shared note. If a name repeats in the batch or matches an active client in the project, the entire batch is rejected.
+
+Select **Export Client Keys (CSV)** to save the names and plaintext keys for this batch. Store the file securely. Once you close the dialog, you cannot export the keys again. Assign one key per device. Devices that share a key also share their backup history.
+
 Under **CI upload keys**, you can set an optional **CI platform** when you create or edit a key. Choose a suggestion such as GitHub Actions, GitLab CI, or Jenkins, or enter your own label. Release history and the activity log keep the platform recorded at upload time. When the key has no platform set, uploads with GitHub run metadata show **GitHub Actions** and other CI uploads show **CI**. All CI platforms use the same [upload API](#api).
 
 Select **Rotate** on an existing key to create a replacement. The new key inherits the platform unless you change or clear it. Copy the new key and update the secret in your CI system. After a successful upload with the new key, refresh the list and select **Revoke old key** on the new key's entry. A new release or a retry with an identical artifact accepted by the service both count as successful uploads. The console reveals the new key only when you create it.

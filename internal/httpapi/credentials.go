@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -102,6 +103,27 @@ func credentialActivity(credential store.Credential, action string) store.Activi
 	return event
 }
 
+// The plaintext key belongs only to the creation response.
+type issuedCredential struct {
+	store.Credential
+	Key string `json:"key"`
+}
+
+func newCredential(project, kind, name, note string) issuedCredential {
+	key := newToken()
+	return issuedCredential{store.Credential{
+		ID: base64.RawURLEncoding.EncodeToString(randomBytes(18)), Project: project, Kind: kind,
+		Name: name, Note: note, Digest: digestToken(key), Created: time.Now().Unix(),
+	}, key}
+}
+
+func createWithActivity(ctx context.Context, tx *store.Store, credential store.Credential, action string) error {
+	if err := tx.CreateCredential(ctx, credential); err != nil {
+		return err
+	}
+	return tx.AddActivity(ctx, credentialActivity(credential, action))
+}
+
 func (a *app) createCredential(w http.ResponseWriter, r *http.Request) {
 	p, ok := a.project(w, r)
 	if !ok {
@@ -133,11 +155,8 @@ func (a *app) createCredential(w http.ResponseWriter, r *http.Request) {
 		report(w, err)
 		return
 	}
-	key := newToken()
-	credential := store.Credential{
-		ID: base64.RawURLEncoding.EncodeToString(randomBytes(18)), Project: p.Slug, Kind: kind,
-		Name: name, Note: note, CIPlatform: platform, Digest: digestToken(key), Created: time.Now().Unix(), ReplacesID: input.ReplacesID,
-	}
+	credential := newCredential(p.Slug, kind, name, note)
+	credential.CIPlatform, credential.ReplacesID = platform, input.ReplacesID
 	ctx := r.Context()
 	err = a.db.Transaction(ctx, func(tx *store.Store) error {
 		action := "credential_created"
@@ -169,19 +188,75 @@ func (a *app) createCredential(w http.ResponseWriter, r *http.Request) {
 			}
 			action = "rotation_started"
 		}
-		if err := tx.CreateCredential(ctx, credential); err != nil {
-			return err
-		}
-		return tx.AddActivity(ctx, credentialActivity(credential, action))
+		return createWithActivity(ctx, tx, credential.Credential, action)
 	})
 	if err != nil {
 		report(w, err)
 		return
 	}
-	jsonResponse(w, 201, struct {
-		store.Credential
-		Key string `json:"key"`
-	}{credential, key})
+	jsonResponse(w, 201, credential)
+}
+
+func (a *app) createClientBatch(w http.ResponseWriter, r *http.Request) {
+	p, ok := a.project(w, r)
+	if !ok {
+		return
+	}
+	var input struct {
+		Names []string `json:"names"`
+		Note  string   `json:"note"`
+	}
+	if !decodeJSONLimit(w, r, &input, 128<<10) {
+		return
+	}
+	if len(input.Names) < 1 || len(input.Names) > 100 {
+		problem(w, 400, "invalid_batch_size", "每批可创建 1–100 个客户端。")
+		return
+	}
+	note := strings.TrimSpace(input.Note)
+	if !validNote(note) {
+		problem(w, 400, "invalid_note", "备注最多 240 个字符。")
+		return
+	}
+	seen := make(map[string]bool, len(input.Names))
+	for i, raw := range input.Names {
+		name := strings.TrimSpace(raw)
+		if !validName(name) {
+			problem(w, 400, "invalid_name", "名称应为 1–80 个字符。")
+			return
+		}
+		if seen[name] {
+			problem(w, 400, "duplicate_client_name", "同一批次的客户端名称不能重复。")
+			return
+		}
+		seen[name] = true
+		input.Names[i] = name
+	}
+
+	ctx := r.Context()
+	items := make([]issuedCredential, len(input.Names))
+	err := a.db.Transaction(ctx, func(tx *store.Store) error {
+		// Check in the same transaction so a retried batch cannot issue a second set of keys.
+		name, err := tx.ActiveClientName(ctx, p.Slug, input.Names)
+		if err != nil {
+			return err
+		}
+		if name != "" {
+			return issue(409, "client_name_in_use", fmt.Sprintf("项目中已有启用的客户端「%s」，请修改名称或起始编号。", name))
+		}
+		for i, name := range input.Names {
+			items[i] = newCredential(p.Slug, "client", name, note)
+			if err := createWithActivity(ctx, tx, items[i].Credential, "credential_created"); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		report(w, err)
+		return
+	}
+	jsonResponse(w, 201, map[string]any{"items": items})
 }
 
 func (a *app) editCredential(w http.ResponseWriter, r *http.Request) {

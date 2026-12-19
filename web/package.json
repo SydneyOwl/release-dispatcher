@@ -2,7 +2,7 @@
   "name": "release-dispatcher",
   "private": true,
   "type": "module",
-  "scripts": { "build": "vite build && vue-tsc --noEmit" },
+  "scripts": { "build": "vite build && vue-tsc --noEmit", "test": "node --test" },
   "dependencies": { "vue": "3.5.45" },
   "devDependencies": {
     "@vitejs/plugin-vue": "6.0.11",

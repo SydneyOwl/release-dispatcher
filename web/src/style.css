@@ -137,6 +137,10 @@ dialog::backdrop { background: #0a1115aa; }
 .dialog-form progress { width: 100%; accent-color: var(--accent); }
 .dialog-form img { border: 4px solid white; width: 160px; height: 160px; }
 .dialog-form p .status { margin-left: 8px; }
+.batch-numbers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.batch-preview { overflow-wrap: anywhere; }
+.batch-keys { max-height: 42vh; overflow: auto; font-size: 13px; overflow-wrap: anywhere; }
+.batch-keys code { display: block; user-select: all; }
 @media (max-width: 850px) {
   .workspace { grid-template-columns: 165px minmax(0, 1fr); }
 }

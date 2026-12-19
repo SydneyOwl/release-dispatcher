@@ -125,6 +125,7 @@ async function perform(item: Backup, remove = false) {
         <button class="outline" :disabled="busy" @click="emit('refresh')">{{ t('刷新') }}</button>
       </div>
     </header>
+    <p class="backup-key-rule">{{ t('一设备一 Key。多台设备共用同一个 Client Key 时，会共用备份历史。') }}</p>
     <p v-if="project.archivedAt" class="backup-hint">{{ t('项目已归档，设备无法上传或恢复。管理员仍可管理已有备份。') }}</p>
     <p v-else-if="!project.backups.enabled" class="backup-hint">{{ t('设备备份已关闭。启用后，设备可使用各自的 Client Key 上传和恢复备份。') }}</p>
     <p v-else-if="history?.device.revoked" class="backup-hint">{{ t('原 Client Key 已撤销，设备无法再恢复。管理员仍可下载或删除这些备份。') }}</p>
@@ -240,6 +241,7 @@ async function perform(item: Backup, remove = false) {
 .backup-back { margin-bottom: 10px; }
 .backup-state::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 5px; vertical-align: 2px; border-radius: 50%; background: currentColor; }
 .backup-panel footer { border-top: 1px solid var(--line); padding: 12px 18px; background: var(--rail); }
+.backup-key-rule { padding: 12px 18px; background: var(--soft); color: var(--link); font-size: 13px; }
 .backup-hint { padding: 12px 18px; background: var(--pending-bg); color: var(--pending); font-size: 13px; }
 .backup-panel .notice { margin: 0; }
 .backup-device { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 9px; align-items: center; }

@@ -6,6 +6,7 @@ import { locale, setLocale, t } from './i18n'
 import ReleasePanel from './projects/ReleasePanel.vue'
 import ActivityPanel from './projects/ActivityPanel.vue'
 import CredentialsPanel from './projects/CredentialsPanel.vue'
+import { clientKeysCSV, clientNames } from './projects/clientBatch'
 import BackupPanel from './projects/BackupPanel.vue'
 import type { BackupHistory, BackupList, BackupSettings } from './projects/types'
 import SigningPanel from './projects/SigningPanel.vue'
@@ -16,7 +17,8 @@ import type { GlobalSettings } from './settings'
 import { emptyActivityFilters, emptyProjectFilters, emptyReleaseFilters, localDay, locationHash, queryString, readLocation, tabs, type Location, type Tab } from './projects/location'
 import { architectures, checkLabels, platforms, targetIDs, targetLabel, targets, updateVariablePrefix, type Activity, type ActivityFilters, type Credential, type Signing, type SigningImpact, type SigningKey, type Page, type Platform, type Project, type ProjectAction, type ProjectFilters, type ProjectOverview, type Release, type ReleaseDetail, type ReleaseFilters, type ReleaseReference, type Target } from './projects/types'
 
-type Mode = ProjectAction | 'project' | 'verification' | 'backupSettings' | 'tag' | 'artifact' | 'publish' | 'withdraw' | 'notes' | 'deleteDraft' | 'credential' | 'credentialNote' | 'rotate' | 'completeRotation' | 'revoke' | 'sign' | 'revokeSigning' | 'public' | 'value' | 'security' | 'password'
+type Mode = ProjectAction | 'project' | 'verification' | 'backupSettings' | 'tag' | 'artifact' | 'publish' | 'withdraw' | 'notes' | 'deleteDraft' | 'credential' | 'batchClients' | 'credentialNote' | 'rotate' | 'completeRotation' | 'revoke' | 'sign' | 'revokeSigning' | 'public' | 'value' | 'security' | 'password'
+interface IssuedCredential extends Credential { key: string }
 interface Account { username: string; totp: boolean }
 interface TotpSetup { secret: string; image: string }
 type Feedback = string | Error | (() => string)
@@ -26,6 +28,7 @@ const tabActions: Record<Tab, string> = {
 }
 const titles: Record<Mode, string> = {
   backupSettings: '设备备份设置',
+  batchClients: '批量创建客户端',
   project: '新建项目', verification: '编辑项目设置', tag: '新建 Tag', artifact: '上传产物', publish: '确认发布', withdraw: '下架版本', notes: '编辑草稿说明', deleteDraft: '删除草稿',
   deleteProject: '删除项目', archiveProject: '归档项目', restoreProject: '恢复项目',
   credential: '创建凭据', credentialNote: '编辑备注', rotate: '轮换上传 Key', completeRotation: '确认完成轮换', revoke: '撤销凭据', sign: '生成项目签名密钥', revokeSigning: '撤销签名密钥', public: '项目签名公钥',
@@ -127,6 +130,11 @@ const artifactInput = ref<HTMLInputElement>()
 const draggingFile = ref(false)
 const selectedCredential = ref<Credential | null>(null)
 const visibleKey = ref('')
+const defaultClientBatch = () => ({ numbered: true, prefix: t('设备'), start: 1, count: 10, list: '' })
+const batchForm = ref(defaultClientBatch())
+const batchNames = computed(() => clientNames(batchForm.value))
+const batchKeys = ref<IssuedCredential[]>([])
+const batchExported = ref(false)
 const isRotation = ref(false)
 const kindleClientConfig = computed(() => selected.value?.target === 'kindle-voyage' && credentialKind.value === 'client' && visibleKey.value
   ? `update_url=${window.location.origin}\nupdate_project=${selected.value.slug}\nupdate_client_key=${visibleKey.value}` : '')
@@ -465,6 +473,9 @@ async function hideCredential(credential: Credential) {
 function resetDialog() {
   modalError.value = ''
   visibleKey.value = ''
+  batchKeys.value = []
+  batchExported.value = false
+  batchForm.value = defaultClientBatch()
   credentialNote.value = ''
   credentialPlatform.value = ''
   isRotation.value = false
@@ -590,7 +601,11 @@ function primaryAction() {
   open(tab.value === 'releases' ? 'tag' : tab.value === 'signing' ? 'sign' : tab.value === 'settings' ? 'verification' : 'credential')
 }
 
-function close() { dialog.value?.close() }
+function close() {
+  if (batchKeys.value.length && !batchExported.value &&
+      !window.confirm(t('尚未导出 Client Key。关闭后无法再次查看或导出，仍要关闭吗？'))) return
+  dialog.value?.close()
+}
 
 function openPasswordChange() {
   resetDialog()
@@ -655,18 +670,28 @@ async function copy(value: string, label: string) {
   } catch { modalError.value = '无法访问剪贴板，可手动选中并复制。' }
 }
 
-function downloadPublicKey() {
-  if (!signing.value || !selected.value) return
-  const url = URL.createObjectURL(new Blob([signing.value.pem], { type: 'application/x-pem-file' }))
+function downloadFile(filename: string, file: Blob) {
+  const url = URL.createObjectURL(file)
   const link = document.createElement('a')
   link.href = url
-  link.download = `${selected.value.slug}-public.pem`
+  link.download = filename
   link.click()
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
+function downloadPublicKey() {
+  if (!signing.value || !selected.value) return
+  downloadFile(`${selected.value.slug}-public.pem`, new Blob([signing.value.pem], { type: 'application/x-pem-file' }))
+}
+
+function exportClientKeys() {
+  const file = new Blob([clientKeysCSV(batchKeys.value)], { type: 'text/csv;charset=utf-8' })
+  downloadFile(`${route.value.slug}-client-keys-${batchKeys.value[0].created}.csv`, file)
+  batchExported.value = true
+}
+
 async function saveModal() {
-  if (modalBusy.value) return
+  if (modalBusy.value || mode.value === 'value') return
   modalBusy.value = true
   modalError.value = ''
   const base = basePath.value
@@ -783,10 +808,28 @@ async function saveModal() {
         await loadWorkspace()
         message = () => t('{tag} 已下架。', { tag: version.tag })
         break
+      case 'batchClients': {
+        if (batchForm.value.numbered && !batchForm.value.prefix.trim()) {
+          modalError.value = '请填写名称前缀。'
+          return
+        }
+        const names = batchNames.value
+        if (!names.length || names.length > 100) {
+          modalError.value = '每批可创建 1–100 个客户端。'
+          return
+        }
+        const created = await request<{ items: IssuedCredential[] }>(`${base}/credentials/client/batch`, 'POST', {
+          names, note: credentialNote.value,
+        })
+        batchKeys.value = created.items
+        mode.value = 'value'
+        void go({ credentialOffset: 0, credentialStatus: '' }, true)
+        return
+      }
       case 'rotate':
       case 'credential': {
         isRotation.value = mode.value === 'rotate'
-        const created = await request<Credential & { key: string }>(credentialPath, 'POST', {
+        const created = await request<IssuedCredential>(credentialPath, 'POST', {
           name: formName.value, note: credentialNote.value, ciPlatform, replacesId: isRotation.value ? selectedCredential.value?.id : undefined,
         })
         visibleKey.value = created.key
@@ -958,6 +1001,7 @@ async function saveModal() {
           <div><h1>{{ selected.name }}</h1><div class="project-meta"><span class="target">{{ targetLabel(selected.target) }}</span><code>{{ selected.slug }}</code><span v-if="selected.archivedAt" class="status closed">{{ t('已归档') }}</span></div></div>
           <div class="actions">
             <a class="outline action-link" :href="activityLink(selected.slug)">{{ t('操作记录') }}</a>
+            <button v-if="tab === 'client'" class="outline" :disabled="loading" @click="open('batchClients')">{{ t('批量创建客户端') }}</button>
             <button v-if="tab !== 'settings' && tab !== 'backups' && (tab !== 'releases' || !route.tag) && (tab !== 'signing' || !selected.signing)" class="primary" :disabled="loading" @click="primaryAction">＋ {{ t(tabActions[tab]) }}</button>
           </div>
         </div>
@@ -1086,6 +1130,7 @@ async function saveModal() {
           <label>{{ t('下架原因（可选）') }}<textarea v-model="withdrawalReason" rows="3" maxlength="240"></textarea></label>
         </template>
         <template v-else-if="mode === 'backupSettings' && formBackups">
+          <p>{{ t('一设备一 Key。多台设备共用同一个 Client Key 时，会共用备份历史。') }}</p>
           <label class="checkbox-label"><input v-model="formBackups.enabled" type="checkbox">{{ t('启用设备备份') }}</label>
           <p class="muted">{{ t('关闭后暂停设备上传和恢复，保留历史备份。') }}</p>
           <label>{{ t('单份大小上限（1–16 MiB）') }}<input v-model.number="formBackups.limitMiB" type="number" min="1" max="16" required></label>
@@ -1096,10 +1141,33 @@ async function saveModal() {
           <label class="checkbox-label"><input v-model="formBackups.autoClean" type="checkbox">{{ t('自动清理旧备份') }}</label>
           <p class="muted">{{ t('新增备份后清理超出上限的最早记录。关闭后，达到上限时拒绝新备份。') }}</p>
         </template>
-        <template v-else-if="mode === 'credential' || mode === 'rotate' || mode === 'credentialNote'">
+        <template v-else-if="mode === 'credential' || mode === 'batchClients' || mode === 'rotate' || mode === 'credentialNote'">
           <p v-if="mode === 'rotate'">{{ t('先为「{name}」创建替换 Key，旧 Key 会继续生效。', { name: selectedCredential?.name ?? '' }) }}</p>
           <p v-else-if="mode === 'credentialNote'">{{ selectedCredential?.name }}</p>
-          <label v-if="mode !== 'credentialNote'">{{ t('名称') }}<input v-model="formName" :placeholder="tab === 'client' ? t('例如 书桌 Kindle') : t('例如 android-release')" maxlength="80" required></label>
+          <template v-if="mode === 'batchClients'">
+            <label>{{ t('命名方式') }}
+              <select v-model="batchForm.numbered">
+                <option :value="true">{{ t('按编号生成') }}</option>
+                <option :value="false">{{ t('粘贴名称列表') }}</option>
+              </select>
+            </label>
+            <template v-if="batchForm.numbered">
+              <label>{{ t('名称前缀') }}<input v-model="batchForm.prefix" maxlength="76" required></label>
+              <div class="batch-numbers">
+                <label>{{ t('起始编号') }}<input v-model.number="batchForm.start" type="number" min="1" max="999999" required></label>
+                <label>{{ t('创建数量（1–100）') }}<input v-model.number="batchForm.count" type="number" min="1" max="100" required></label>
+              </div>
+              <p v-if="batchNames.length" class="muted batch-preview">
+                {{ batchNames[0] }}<template v-if="batchNames.length > 1"> … {{ batchNames.at(-1) }}</template>
+              </p>
+            </template>
+            <template v-else>
+              <label>{{ t('客户端名称（每行一个）') }}<textarea v-model="batchForm.list" rows="5" spellcheck="false" required></textarea></label>
+              <p class="muted">{{ t('已填写 {count} 个名称，最多 100 个。空行会被忽略。', { count: batchNames.length }) }}</p>
+            </template>
+            <p class="muted">{{ t('每个客户端将获得独立的 Client Key。创建后请在结果窗口导出 CSV。') }}</p>
+          </template>
+          <label v-else-if="mode !== 'credentialNote'">{{ t('名称') }}<input v-model="formName" :placeholder="tab === 'client' ? t('例如 书桌 Kindle') : t('例如 android-release')" maxlength="80" required></label>
           <template v-if="credentialKind === 'upload'">
             <label>{{ t('CI 平台（可选）') }}
               <input v-model="credentialPlatform" type="text" list="credential-ci-platforms" maxlength="80"
@@ -1116,7 +1184,7 @@ async function saveModal() {
             <p id="credential-ci-platform-hint" class="muted">{{ t('可选择或填写平台名称，最多 40 个字符。平台会显示在发布记录和操作日志的来源栏。') }}</p>
           </template>
           <label>{{ t('用途备注（可选）') }}<textarea v-model="credentialNote" rows="3" maxlength="240"></textarea></label>
-          <p v-if="mode === 'credential'" class="muted">{{ t('项目 {project} · {scope}', { project: selected?.slug ?? '', scope: t(tab === 'client' ? '检查更新、下载产物和访问本机备份（需启用）' : '仅上传和发布') }) }}</p>
+          <p v-if="mode === 'credential' || mode === 'batchClients'" class="muted">{{ t('项目 {project} · {scope}', { project: selected?.slug ?? '', scope: t(tab === 'client' ? '检查更新、下载产物和访问本机备份（需启用）' : '仅上传和发布') }) }}</p>
         </template>
         <p v-else-if="mode === 'completeRotation'">{{ t('「{newKey}」已成功上传。确认后会立即撤销旧 Key「{oldKey}」。', { newKey: selectedCredential?.name ?? '', oldKey: selectedCredential?.replacesName ?? '' }) }}</p>
         <template v-else-if="mode === 'revoke'">
@@ -1144,6 +1212,17 @@ async function saveModal() {
           <label>{{ t('输入项目标识 {project} 确认', { project: selected?.slug ?? '' }) }}
             <input v-model="confirmProject" autocomplete="off" spellcheck="false" maxlength="36" required>
           </label>
+        </template>
+        <template v-else-if="mode === 'value' && batchKeys.length">
+          <p role="status">{{ t('已创建 {count} 个客户端。请在关闭前导出并妥善保管 CSV 文件。', { count: batchKeys.length }) }}</p>
+          <p class="muted">{{ t('文件包含客户端名称和明文 Client Key。关闭后无法再次查看或导出。') }}</p>
+          <div class="config-list batch-keys">
+            <div v-for="client in batchKeys" :key="client.id" class="config-row">
+              <div><strong>{{ client.name }}</strong><code>{{ client.key }}</code></div>
+              <button type="button" class="outline config-copy" :aria-label="t('复制「{name}」的 Client Key', { name: client.name })"
+                      @click="copy(client.key, client.id)">{{ t(copied === client.id ? '已复制' : '复制') }}</button>
+            </div>
+          </div>
         </template>
         <template v-else-if="mode === 'value'">
           <p>{{ t('凭据只在创建时显示一次。关闭前请复制并妥善保存。') }}</p>
@@ -1191,6 +1270,7 @@ async function saveModal() {
       <div class="dialog-actions">
         <button v-if="modalBusy && mode === 'artifact'" type="button" class="quiet" @click="uploadCancellation?.abort(new Error('上传已取消。'))">{{ t('取消上传') }}</button>
         <button v-else type="button" class="quiet" :disabled="modalBusy" @click="close">{{ mode === 'value' || mode === 'public' ? t('完成') : t('关闭') }}</button>
+        <button v-if="batchKeys.length" type="button" class="primary" @click="exportClientKeys">{{ t('导出 Client Key（CSV）') }}</button>
         <button v-if="mode !== 'value' && mode !== 'public' && (mode !== 'security' || account?.totp || totpSetup)" class="primary"
                 :class="{ danger: mode === 'revoke' || mode === 'revokeSigning' || mode === 'withdraw' || mode === 'deleteDraft' || mode === 'completeRotation' || mode === 'deleteProject' }" :disabled="modalBusy || (mode === 'withdraw' && !preview) ||
                   (projectConfirmationRequired && confirmProject !== selected?.slug) || (mode === 'revokeSigning' && (impactLoading || !signingImpact || confirmProject !== selected?.slug))">
@@ -1198,6 +1278,7 @@ async function saveModal() {
             project: '创建项目', verification: '保存设置', tag: '创建草稿', artifact: '上传产物', publish: '确认发布', withdraw: '确认下架', notes: '保存说明', deleteDraft: '确认删除',
             deleteProject: '确认删除', archiveProject: '确认归档', restoreProject: '确认恢复',
             backupSettings: '保存设置',
+            batchClients: '批量创建',
             credential: '创建', credentialNote: editingUploadCredential ? '保存设置' : '保存备注', rotate: '创建新 Key', completeRotation: '撤销旧 Key', revoke: '确认撤销', sign: '生成密钥对', revokeSigning: '确认撤销密钥', security: account?.totp ? '关闭两步验证' : '启用两步验证', password: '修改密码',
           })[mode]) }}
         </button>

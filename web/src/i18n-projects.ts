@@ -1,5 +1,6 @@
 export const enProjects: Record<string, string> = {
   "设备备份": "Device backups",
+  "一设备一 Key。多台设备共用同一个 Client Key 时，会共用备份历史。": "Use one Client Key per device. Devices that share a key also share their backup history.",
   "设备备份设置": "Device backup settings",
   "备份设置": "Backup settings",
   "备份设置已保存。": "Backup settings saved.",
